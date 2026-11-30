@@ -9,21 +9,34 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Callable
+from typing import Callable, Literal
 
 import numpy as np
 
 ENGINE_MIN_STEP_KM = 0.001
 ENGINE_MAX_STEP_KM = 100.0
 ENGINE_MAX_GRID_POINTS = 100_000
+POLYGON_MAX_STEP_KM = 25.0
 _LAT_KM_TO_DEG = 1.0 / 110.574
+
+
+@dataclass(frozen=True)
+class GridAxisPlan:
+    """Non-allocating description of one production grid axis."""
+
+    start: float
+    stop: float
+    requested_step: float
+    actual_step: float
+    first_index: int
+    count: int
 
 
 @dataclass(frozen=True)
 class GridPlan:
     """A non-materialised pair of grid axes and their engine bounds."""
 
-    mode: str
+    mode: Literal["bbox", "span"]
     lat_start: float
     lat_stop: float
     lat_step_deg: float
@@ -39,6 +52,38 @@ class GridPlan:
     @property
     def point_count(self) -> int:
         return self.lat_steps * self.lon_steps
+
+    @property
+    def latitude(self) -> GridAxisPlan:
+        return GridAxisPlan(
+            self.lat_start,
+            self.lat_stop,
+            self.lat_step_deg,
+            _arange_step(self.lat_start, self.lat_step_deg),
+            0,
+            self.lat_steps,
+        )
+
+    @property
+    def longitude(self) -> GridAxisPlan:
+        return GridAxisPlan(
+            self.lon_start,
+            self.lon_stop,
+            self.lon_step_deg,
+            _arange_step(self.lon_start, self.lon_step_deg),
+            0,
+            self.lon_steps,
+        )
+
+
+@dataclass(frozen=True)
+class StepPlan:
+    """A requested step and the exact admitted result of coarsening it."""
+
+    requested_step_km: float
+    effective_step_km: float
+    point_count: int
+    adjusted: bool
 
 
 @dataclass(frozen=True)
@@ -163,8 +208,14 @@ def plan_span_grid(center_lat: float, center_lon: float, span_km: float, step_km
     )
 
 
-def materialize_axes(plan: GridPlan) -> tuple[np.ndarray, np.ndarray]:
-    """Materialise axes only after admission, using the production axis rules."""
+def materialize_grid_axes(plan: GridPlan, *, max_points: int) -> tuple[np.ndarray, np.ndarray]:
+    """Materialise admitted axes, rejecting the plan before any allocation."""
+    if not isinstance(max_points, int) or isinstance(max_points, bool) or max_points < 1:
+        raise ValueError("max_points must be a positive integer")
+    if plan.point_count > max_points:
+        raise ValueError(
+            f"grid has {plan.point_count:,} points, above the materialization limit of {max_points:,}"
+        )
     lat = np.arange(plan.lat_start, plan.lat_stop, plan.lat_step_deg)
     lon = np.arange(plan.lon_start, plan.lon_stop, plan.lon_step_deg)
     if plan.mode == "bbox":
@@ -177,6 +228,51 @@ def materialize_axes(plan: GridPlan) -> tuple[np.ndarray, np.ndarray]:
         if plan.capped_longitude and lon.size > 1 and abs(lon[-1] - lon[0] - 360.0) < 1e-9:
             lon = lon[:-1]
     return lat, lon
+
+
+def materialize_axes(plan: GridPlan) -> tuple[np.ndarray, np.ndarray]:
+    """Compatibility alias for callers already holding an admitted plan.
+
+    New admission boundaries must call :func:`materialize_grid_axes` with their
+    configured limit.  This alias preserves source compatibility only.
+    """
+    return materialize_grid_axes(plan, max_points=plan.point_count)
+
+
+def coarsen_step_to_limit(
+    count_at_step: Callable[[float], int],
+    requested_step_km: float,
+    point_limit: int,
+    max_step_km: float,
+) -> StepPlan:
+    """Apply the approved repeat/re-count rule without allocating a grid.
+
+    The requested step is counted first (D-A).  Intermediate candidates keep
+    full precision so the approved AOI-14 repeat is reproducible.  API callers
+    that serialize a recommendation round upward to 0.001 km and re-count.
+    """
+    _validate_step(requested_step_km)
+    _validate_step(max_step_km)
+    if requested_step_km > max_step_km:
+        raise ValueError("requested_step_km must not exceed max_step_km")
+    if not isinstance(point_limit, int) or isinstance(point_limit, bool) or point_limit < 1:
+        raise ValueError("point_limit must be a positive integer")
+
+    step = float(requested_step_km)
+    count = int(count_at_step(step))
+    if count <= point_limit:
+        return StepPlan(step, step, count, False)
+
+    while step < max_step_km:
+        scale = max(math.sqrt(count / point_limit), 1.001)
+        candidate = min(float(max_step_km), step * scale)
+        if candidate <= step:
+            candidate = min(float(max_step_km), step * 1.001)
+        step = candidate
+        count = int(count_at_step(step))
+        if count <= point_limit:
+            return StepPlan(float(requested_step_km), step, count, True)
+    raise ValueError(f"no step up to {max_step_km:g} km fits the {point_limit:,}-point limit")
 
 
 def find_admitted_step(
@@ -196,18 +292,23 @@ def find_admitted_step(
     if requested.point_count <= limit:
         return AdmissionResult(True, requested_step_km, requested, False, planner(max_step_km).point_count)
 
-    step = requested_step_km
-    current = requested
-    while step < max_step_km:
-        scale = max(math.sqrt(current.point_count / limit), 1.001)
-        candidate = min(max_step_km, math.ceil(step * scale * 1000.0) / 1000.0)
-        if candidate <= step:
-            candidate = min(max_step_km, math.ceil((step + 0.001) * 1000.0) / 1000.0)
-        current = planner(candidate)
-        step = candidate
-        if current.point_count <= limit:
-            return AdmissionResult(True, step, current, True, planner(max_step_km).point_count)
-    return AdmissionResult(False, None, None, False, current.point_count)
+    try:
+        step_plan = coarsen_step_to_limit(
+            lambda step: planner(step).point_count,
+            requested_step_km,
+            limit,
+            max_step_km,
+        )
+    except ValueError:
+        return AdmissionResult(False, None, None, False, planner(max_step_km).point_count)
+    admitted = planner(step_plan.effective_step_km)
+    return AdmissionResult(
+        True,
+        step_plan.effective_step_km,
+        admitted,
+        step_plan.adjusted,
+        planner(max_step_km).point_count,
+    )
 
 
 def _validate_step(step_km: float) -> None:
@@ -226,8 +327,6 @@ def _validate_bbox(west: float, south: float, east: float, north: float) -> None
     values = (west, south, east, north)
     if not all(math.isfinite(value) for value in values):
         raise ValueError("bbox coordinates must be finite")
-    if not -180.0 <= west <= 180.0 or not -180.0 <= east <= 180.0:
-        raise ValueError("bbox longitude must be within [-180, 180]")
     if not -90.0 <= south <= 90.0 or not -90.0 <= north <= 90.0:
         raise ValueError("bbox latitude must be within [-90, 90]")
     if west > east:
