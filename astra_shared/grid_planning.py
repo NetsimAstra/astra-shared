@@ -230,15 +230,6 @@ def materialize_grid_axes(plan: GridPlan, *, max_points: int) -> tuple[np.ndarra
     return lat, lon
 
 
-def materialize_axes(plan: GridPlan) -> tuple[np.ndarray, np.ndarray]:
-    """Compatibility alias for callers already holding an admitted plan.
-
-    New admission boundaries must call :func:`materialize_grid_axes` with their
-    configured limit.  This alias preserves source compatibility only.
-    """
-    return materialize_grid_axes(plan, max_points=plan.point_count)
-
-
 def coarsen_step_to_limit(
     count_at_step: Callable[[float], int],
     requested_step_km: float,
@@ -290,7 +281,7 @@ def find_admitted_step(
         raise ValueError("limit must be a positive integer")
     requested = planner(requested_step_km)
     if requested.point_count <= limit:
-        return AdmissionResult(True, requested_step_km, requested, False, planner(max_step_km).point_count)
+        return AdmissionResult(True, requested_step_km, requested, False, requested.point_count)
 
     try:
         step_plan = coarsen_step_to_limit(
