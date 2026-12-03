@@ -478,6 +478,52 @@ def test_multiple_earth_fixed_targets_need_cells_but_single_targets_do_not():
     )
 
 
+def test_multiple_earth_fixed_beam_keys_make_one_colour_and_one_bandwidth_entry():
+    rf = parse({
+        "pointing_mode": "earth_fixed", "beam_mode": "multiple",
+        "cells": [CELL],
+        "beams": [
+            {"label": "B1", "freq_group": 1, "pol": "A", "bandwidth_hz": 1e6},
+            {"label": "B2", "pol": "B"},
+        ],
+    }, collect_errors=True)
+    codes = validate_earth_fixed_request(rf, analysis_mode="coverage")
+    entries = validation_entries_for_codes(rf, codes)
+    assert [e["code"] for e in entries if e["code"].startswith("earth_fixed_beam_")] == [
+        "earth_fixed_beam_colour_not_used",
+        "earth_fixed_beam_colour_not_used",
+        "earth_fixed_beam_bandwidth_not_used",
+    ]
+    assert any("beam 2 (B2)" in e["message"] for e in entries)
+    assert not any(e["code"].startswith("earth_fixed_beam_") for e in
+                   validation_entries_for_codes(
+                       {**rf, "beam_mode": "single"},
+                       validate_earth_fixed_request({**rf, "beam_mode": "single"}, analysis_mode="coverage"),
+                   ))
+
+
+def test_multiple_earth_fixed_beams_compare_pattern_gain_and_scan_in_order():
+    rf = parse({
+        "pointing_mode": "earth_fixed", "beam_mode": "multiple", "cells": [CELL],
+        "beams": [
+            {"label": "B1", "pattern": "same", "max_gain_dbi": 32.000},
+            {"label": "B2", "pattern": "same", "max_gain_dbi": 32.008},
+            {"label": "B3", "pattern": "other", "max_gain_dbi": 40},
+            {"label": "B4", "pattern": "same", "max_gain_dbi": 32.02},
+            {"label": "B5", "pattern": "same", "max_gain_dbi": 32,
+             "scan_state_deg": 2},
+        ],
+    }, collect_errors=True)
+    entries = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage")
+    )
+    mismatch = [e for e in entries if e["code"] == "earth_fixed_beam_pattern_mismatch"]
+    assert [e["occurrence"]["beam_index"] for e in mismatch] == [3, 4, 5]
+    assert [f"differs in {field}" in e["message"] for e, field in zip(
+        mismatch, ("pattern", "max_gain_dbi", "scan_state_deg")
+    )] == [True, True, True]
+
+
 def test_engine_ignores_stale_lattice_metadata_but_editor_checks_it():
     rf = {"pointing_mode": "earth_fixed", "cells": [CELL],
           "cell_lattice": {"rows": "4"}}

@@ -1268,6 +1268,7 @@ def _parse_rf_params(
         "pointing_mode": pointing_mode,
         "_pointing_mode_error": pointing_error,
         "beam_mode": params.get("beam_mode"),
+        "beams": params.get("beams"),
         "freq_reuse_factor": params.get("freq_reuse_factor"),
         "dual_pol": params.get("dual_pol"),
         "assignment_rule": assignment_rule,

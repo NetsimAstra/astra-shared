@@ -218,6 +218,18 @@ _VALIDATION_MESSAGES = {
         "pointing_mode",
         "pointing_mode: Earth-fixed beams on the Multiple beams card use cells, and this project has <targets> targets and no cells. Targets run on the Single beam card only. Select the Single beam card.",
     ),
+    "earth_fixed_beam_colour_not_used": (
+        "beams",
+        "beam <n> (<label>): freq_group and pol are not used in Earth-fixed mode, because each beam takes the colour of its cell. Remove them.",
+    ),
+    "earth_fixed_beam_bandwidth_not_used": (
+        "beams",
+        "beam <n> (<label>): bandwidth_hz is not used in Earth-fixed mode, because all beams use one bandwidth, bandwidth_mhz. Remove it.",
+    ),
+    "earth_fixed_beam_pattern_mismatch": (
+        "beams",
+        "beam <n> (<label>): in Earth-fixed beams mode each beam needs the pattern, max_gain_dbi and scan_state_deg of beam 1 in this release. Beam <n> differs in <field>. Give each beam the values of beam 1.",
+    ),
     "cells_require_earth_fixed": (
         "pointing_mode",
         "pointing_mode: earth_moving needs an empty cell set, got <count> cells. Clear the cells to use earth_moving.",
@@ -551,6 +563,7 @@ EARTH_FIXED_VALIDATION_REGISTRY["conflicting_coverage_assignment_chunk"]["catego
     "cache_replay"
 )
 EARTH_FIXED_VALIDATION_REGISTRY["earth_fixed_footprint_unsupported"]["run_only"] = True
+EARTH_FIXED_VALIDATION_REGISTRY["earth_fixed_beam_pattern_mismatch"]["run_only"] = True
 
 # The spec's table order for B1 rows. Codes without a row retain parser order
 # ahead of these; existing Part I producers keep their own ordered list.
@@ -712,7 +725,7 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
 
 def validation_entries_for_codes(rf_params: dict, codes: list[str]) -> list[dict]:
     """Build the ordered B1 refusal entries without changing legacy code APIs."""
-    candidates = validate_b1_cell_entries(rf_params)
+    candidates = validate_b1_cell_entries(rf_params) + validate_b1_beam_entries(rf_params)
     by_code: dict[str, list[dict]] = {}
     for entry in candidates:
         by_code.setdefault(entry["code"], []).append(entry)
@@ -830,6 +843,58 @@ _MALFORMED_CELL_CODES = frozenset(
         "conflicting_cells_sources",
     }
 )
+
+
+def validate_b1_beam_entries(rf_params: dict) -> list[dict]:
+    """Return one colour and one bandwidth entry per forbidden beam row."""
+    if not (
+        rf_params.get("pointing_mode") == "earth_fixed"
+        and rf_params.get("beam_mode") == "multiple"
+    ):
+        return []
+    beams = rf_params.get("beams")
+    if not isinstance(beams, list):
+        return []
+    entries = []
+    for index, beam in enumerate(beams, 1):
+        if not isinstance(beam, dict):
+            continue
+        context = {
+            "occurrence": {"beam_index": index},
+            "label": beam.get("label", f"Beam-{index}"),
+            "n": index,
+        }
+        if "freq_group" in beam or "pol" in beam:
+            entries.append({"code": "earth_fixed_beam_colour_not_used", **context})
+        if "bandwidth_hz" in beam:
+            entries.append({"code": "earth_fixed_beam_bandwidth_not_used", **context})
+        if index > 1 and isinstance(beams[0], dict):
+            first = beams[0]
+            field = None
+            if beam.get("pattern") != first.get("pattern"):
+                field = "pattern"
+            else:
+                first_gain = first.get("max_gain_dbi", rf_params.get("max_gain_dbi"))
+                gain = beam.get("max_gain_dbi", rf_params.get("max_gain_dbi"))
+                if all(
+                    isinstance(value, (int, float)) and not isinstance(value, bool)
+                    for value in (first_gain, gain)
+                ):
+                    try:
+                        if math.isfinite(float(first_gain)) and math.isfinite(float(gain)):
+                            if abs(float(gain) - float(first_gain)) > 0.01:
+                                field = "max_gain_dbi"
+                    except OverflowError:
+                        pass  # The numeric field's own row reports malformed gain.
+                if field is None and beam.get("scan_state_deg", 0) != first.get("scan_state_deg", 0):
+                    field = "scan_state_deg"
+            if field is not None:
+                entries.append({
+                    "code": "earth_fixed_beam_pattern_mismatch",
+                    **context,
+                    "field_name": field,
+                })
+    return entries
 
 
 def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
@@ -991,6 +1056,7 @@ def validate_earth_fixed_request(
         errors.append("earth_fixed_targets_and_cells")
     elif list_kind == "targets" and rf_params.get("beam_mode") == "multiple":
         errors.append("earth_fixed_multiple_requires_cells")
+    errors.extend(entry["code"] for entry in validate_b1_beam_entries(rf_params))
     if analysis_mode in {"footprint", "multibeam"}:
         errors = [
             code

@@ -124,6 +124,16 @@ _PARSER_FIXTURES = [
 # Validator branches beyond the parser's own codes: (parsed-RF overrides, kwargs).
 _VALIDATOR_FIXTURES = [
     (
+        {"beam_mode": "multiple", "beams": [
+            {"pattern": "A"}, {"pattern": "B"},
+        ]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {"beam_mode": "multiple", "beams": [{"freq_group": 1, "bandwidth_hz": 1e6}]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
         {"beam_mode": "multiple", "targets": [{"lat": 0, "lon": 0}], "cells": []},
         {"analysis_mode": "coverage"},
     ),
