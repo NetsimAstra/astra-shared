@@ -33,6 +33,7 @@ def test_checked_in_parity_fixture_matches_shared_generator():
     assert {case["name"] for case in fixture["cases"]} == {
         "worked_example",
         "antimeridian",
+        "wrap_rounds_to_positive_180",
     }
     for case in fixture["cases"]:
         assert generate_cell_lattice(**case["input"]) == case["expected"]
@@ -110,6 +111,7 @@ def test_antimeridian_wrap_and_rounding_stay_in_frozen_interval():
         ({"rows": 2.0}, "cell_lattice_input_invalid"),
         ({"rows": True}, "cell_lattice_input_invalid"),
         ({"rows": 40, "columns": 26}, "cell_lattice_too_many"),
+        ({"rows": 1001, "columns": 1}, "cell_lattice_too_many"),
         ({"colours": 2}, "cell_lattice_colours_invalid"),
         (
             {"colours": 4, "n_f": 2, "dual_pol": False},

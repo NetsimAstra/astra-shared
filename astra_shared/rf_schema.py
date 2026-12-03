@@ -41,11 +41,20 @@ class RfParamParseError(ValueError):
         *,
         codes: tuple[str, ...] | list[str],
         field: str | None = None,
+        entries: list[dict] | None = None,
     ):
         if not codes or any(not isinstance(code, str) or not code for code in codes):
             raise ValueError("RfParamParseError requires at least one error code")
         super().__init__(message)
-        self.codes = list(dict.fromkeys(codes))
+        self.entries = list(entries or [])
+        if self.entries:
+            represented = [entry["code"] for entry in self.entries]
+            represented_set = set(represented)
+            self.codes = represented + [
+                code for code in dict.fromkeys(codes) if code not in represented_set
+            ]
+        else:
+            self.codes = list(dict.fromkeys(codes))
         # Keep the field contract used by the UI and route adapters while
         # allowing aggregate parser errors to remain field-less.
         self.field = field

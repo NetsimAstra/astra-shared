@@ -98,6 +98,79 @@ def test_malformed_cells_json_and_lattice_are_typed():
     assert "cell_lattice_not_object" in errors({"cell_lattice": "2x4"})
 
 
+def test_lattice_fields_are_validated_in_order_without_silent_normalization():
+    parsed = parse(
+        {
+            "beam_mode": "multiple",
+            "freq_reuse_factor": 2,
+            "dual_pol": False,
+            "cell_lattice": {
+                "centre_lat": 81,
+                "centre_lon": 181,
+                "cell_diameter_km": 0,
+                "rows": "4",
+                "columns": 8,
+                "colours": 4,
+            },
+        },
+        collect_errors=True,
+    )
+    assert parsed["rf_param_errors"] == [
+        "cell_lattice_centre_lat_out_of_range",
+        "cell_lattice_input_invalid",
+        "cell_lattice_colours_invalid",
+    ]
+    assert [entry["occurrence"]["key"] for entry in parsed["rf_param_error_entries"]] == [
+        "centre_lat",
+        "centre_lon",
+        "cell_diameter_km",
+        "rows",
+        "colours",
+    ]
+
+
+def test_lattice_dimension_limit_precedes_per_field_input_errors():
+    parsed = parse(
+        {
+            "beam_mode": "single",
+            "cell_lattice": {
+                "centre_lat": 0,
+                "centre_lon": 0,
+                "cell_diameter_km": 90,
+                "rows": 1001,
+                "columns": 1,
+                "colours": 1,
+            },
+        },
+        collect_errors=True,
+    )
+    assert parsed["rf_param_errors"] == [
+        "cell_lattice_row_out_of_range",
+        "cell_lattice_too_many",
+    ]
+
+
+def test_lattice_huge_integer_dimensions_never_iterate_or_raise():
+    parsed = parse(
+        {
+            "beam_mode": "single",
+            "cell_lattice": {
+                "centre_lat": 0,
+                "centre_lon": 0,
+                "cell_diameter_km": 90,
+                "rows": 10**400,
+                "columns": 1,
+                "colours": 1,
+            },
+        },
+        collect_errors=True,
+    )
+    assert parsed["rf_param_errors"] == [
+        "cell_lattice_row_out_of_range",
+        "cell_lattice_too_many",
+    ]
+
+
 @pytest.mark.parametrize(
     "value", ["0.002", True, None, [], float("inf"), 10**400, 0, -1, 86_400.1]
 )
@@ -129,6 +202,17 @@ def test_multiple_beam_default_resolves_to_pre_scheduled():
 
 def test_parked_single_card_beams_do_not_enable_hopping():
     rf = parse({"beam_mode": "single", "beams": [{}, {}]})
+    assert rf["beam_hopping"] == "off"
+
+
+def test_resolved_active_beam_count_overrides_parked_multiple_rows():
+    rf = parse(
+        {
+            "beam_mode": "multiple",
+            "beams": [{}, {}],
+        },
+        active_beam_count=1,
+    )
     assert rf["beam_hopping"] == "off"
 
 

@@ -529,11 +529,72 @@ def dedupe_preserving_order(codes):
     return list(dict.fromkeys(code for code in codes if code))
 
 
-def validation_error_detail(code: str) -> dict:
+def _json_type_name(value, *, present: bool = True) -> str:
+    if not present:
+        return "absent"
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, dict):
+        return "object"
+    if isinstance(value, (int, float)):
+        return "number"
+    return type(value).__name__
+
+
+def _display_value(value) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
+def _render_validation_message(template: str, context: dict) -> str:
+    occurrence = context.get("occurrence", {})
+    replacements = {
+        "label": context.get("label", f"Cell-{occurrence.get('cell_index', 1)}"),
+        "field": context.get("field_name", occurrence.get("key", "value")),
+        "type": context.get(
+            "json_type",
+            _json_type_name(
+                context.get("value"),
+                present=context.get("value_present", True),
+            ),
+        ),
+        "value": _display_value(context.get("value")),
+        "Nf": context.get("n_f", "?"),
+        "count": context.get("count", context.get("value", "?")),
+        "n": occurrence.get("cell_index", context.get("n", "?")),
+        "rows": context.get("rows", "?"),
+        "columns": context.get("columns", "?"),
+        "lat": context.get("lat", "?"),
+        "range": context.get("range", "the accepted range"),
+        "mode": context.get("mode", "earth_fixed"),
+        "targets": context.get("targets", "?"),
+        "cells": context.get("cells", "?"),
+    }
+    message = template
+    for name, value in replacements.items():
+        message = message.replace(f"<{name}>", str(value))
+    return message
+
+
+def validation_error_detail(code: str, context: dict | None = None) -> dict:
     meta = EARTH_FIXED_VALIDATION_REGISTRY.get(code, {})
+    template = meta.get("message", "Validation failed.")
     return {
         "code": code,
-        "message": meta.get("message", "Validation failed."),
+        "message": _render_validation_message(template, context or {})
+        if context
+        else template,
         "field": meta.get("field"),
         "category": meta.get("category", "internal"),
     }
@@ -550,7 +611,7 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
             if not code or marker in seen:
                 continue
             seen.add(marker)
-            detail = validation_error_detail(code)
+            detail = validation_error_detail(code, item)
             detail.update(item)
             errors.append(detail)
             continue
@@ -568,8 +629,22 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
 class EarthFixedValidationError(ValueError):
     """Stable validation error for direct/in-process earth-fixed callers."""
 
-    def __init__(self, codes: list[str] | tuple[str, ...]):
-        self.codes = list(dict.fromkeys(codes))
+    def __init__(self, codes: list[str | dict] | tuple[str | dict, ...]):
+        items = list(codes)
+        if any(isinstance(item, dict) for item in items):
+            self.entries = [item for item in items if isinstance(item, dict)]
+            represented = [entry["code"] for entry in self.entries]
+            represented_set = set(represented)
+            self.codes = represented + [
+                item
+                for item in dict.fromkeys(
+                    item for item in items if isinstance(item, str)
+                )
+                if item not in represented_set
+            ]
+        else:
+            self.entries = []
+            self.codes = list(dict.fromkeys(items))
         super().__init__(", ".join(self.codes))
 
 

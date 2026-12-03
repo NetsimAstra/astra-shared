@@ -58,12 +58,118 @@ def _require_finite_number(
     return result
 
 
-def _require_integer(value: object, field: str, *, maximum: int = 1_000) -> int:
+def _require_integer(
+    value: object, field: str, *, maximum: int | None = None
+) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise CellLatticeError("cell_lattice_input_invalid", field, value)
-    if value < 1 or value > maximum:
+    if value < 1 or (maximum is not None and value > maximum):
         raise CellLatticeError("cell_lattice_input_invalid", field, value)
     return value
+
+
+def validate_cell_lattice_inputs(
+    lattice: object,
+    *,
+    n_f: object = None,
+    dual_pol: object = False,
+    single_card: bool = False,
+) -> list[dict]:
+    """Return all ordered input failures without constructing lattice rows."""
+    if lattice is None:
+        return []
+    if not isinstance(lattice, dict):
+        return [
+            {
+                "code": "cell_lattice_not_object",
+                "occurrence": {"key": "cell_lattice"},
+                "value": lattice,
+            }
+        ]
+
+    invalid: list[dict] = []
+    centre: list[dict] = []
+    outer: list[dict] = []
+    count: list[dict] = []
+    colours_errors: list[dict] = []
+
+    def entry(code: str, field: str, value: object, **context) -> dict:
+        return {
+            "code": code,
+            "occurrence": {"key": field},
+            "field_name": field,
+            "value": value,
+            **context,
+        }
+
+    raw_lat = lattice.get("centre_lat")
+    raw_lon = lattice.get("centre_lon")
+    raw_diameter = lattice.get("cell_diameter_km")
+    raw_rows = lattice.get("rows")
+    raw_columns = lattice.get("columns")
+    raw_colours = lattice.get("colours")
+
+    lat_valid = _is_finite_number(raw_lat)
+    lon_valid = _is_finite_number(raw_lon)
+    diameter_valid = _is_finite_number(raw_diameter) and 0 < float(raw_diameter) <= 10_000
+    rows_valid = (
+        isinstance(raw_rows, int) and not isinstance(raw_rows, bool) and raw_rows >= 1
+    )
+    columns_valid = (
+        isinstance(raw_columns, int)
+        and not isinstance(raw_columns, bool)
+        and raw_columns >= 1
+    )
+
+    if lat_valid and abs(float(raw_lat)) > 80:
+        centre.append(entry("cell_lattice_centre_lat_out_of_range", "centre_lat", raw_lat))
+    elif not lat_valid:
+        invalid.append(entry("cell_lattice_input_invalid", "centre_lat", raw_lat, range="a finite number from -80 to 80"))
+    if not lon_valid or not -180 <= float(raw_lon) <= 180:
+        invalid.append(entry("cell_lattice_input_invalid", "centre_lon", raw_lon, range="a finite number from -180 to 180"))
+    if not diameter_valid:
+        invalid.append(entry("cell_lattice_input_invalid", "cell_diameter_km", raw_diameter, range="a finite number above 0 and at most 10000"))
+    if not rows_valid:
+        invalid.append(entry("cell_lattice_input_invalid", "rows", raw_rows, range="an integer of at least 1"))
+    if not columns_valid:
+        invalid.append(entry("cell_lattice_input_invalid", "columns", raw_columns, range="an integer of at least 1"))
+
+    if rows_valid and columns_valid and raw_rows * raw_columns > MAX_CELLS:
+        count.append(
+            entry(
+                "cell_lattice_too_many",
+                "rows_columns",
+                raw_rows * raw_columns,
+                rows=raw_rows,
+                columns=raw_columns,
+                count=raw_rows * raw_columns,
+            )
+        )
+
+    if lat_valid and diameter_valid and rows_valid:
+        lat0 = math.radians(float(raw_lat))
+        curvature = 1.0 - WGS84_ECCENTRICITY_SQUARED * math.sin(lat0) ** 2
+        radius_m = WGS84_SEMI_MAJOR_M * (1.0 - WGS84_ECCENTRICITY_SQUARED) / (curvature ** 1.5)
+        row_step = math.degrees((math.sqrt(3.0) / 2.0) * float(raw_diameter) * 1_000 / radius_m)
+        try:
+            offset = (raw_rows - 1) * row_step / 2.0
+        except OverflowError:
+            offset = math.inf
+        outer_lat = float(raw_lat) + math.copysign(offset, float(raw_lat) or 1.0)
+        if abs(outer_lat) > 90:
+            display_lat = round(outer_lat, 2) if math.isfinite(outer_lat) else "infinite"
+            outer.append(entry("cell_lattice_row_out_of_range", "rows", raw_rows, lat=display_lat))
+
+    if not single_card:
+        colours_valid = isinstance(raw_colours, int) and not isinstance(raw_colours, bool)
+        nf_valid = isinstance(n_f, int) and not isinstance(n_f, bool) and 1 <= n_f <= 8
+        accepted = colours_valid and nf_valid and raw_colours in {1, 3, 4} and (
+            raw_colours <= n_f or (raw_colours == 4 and n_f == 2 and dual_pol is True)
+        )
+        if not accepted:
+            colours_errors.append(entry("cell_lattice_colours_invalid", "colours", raw_colours, n_f=n_f))
+
+    return centre + outer + count + invalid + colours_errors
 
 
 def _round_half_away_from_zero(value: float, digits: int = 6) -> float:

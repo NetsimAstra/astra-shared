@@ -4,6 +4,7 @@ import json
 import logging
 import math
 
+from .cell_lattice import validate_cell_lattice_inputs
 from .clutter_config import normalize_clutter_rf
 from .custom_antenna_schema import normalize_custom_antenna
 from .defaults import (
@@ -654,13 +655,14 @@ def _cell_error_entry(
     cell_index: int | None = None,
     key: str | None = None,
     value: object = None,
+    **context,
 ) -> dict:
     occurrence = {}
     if cell_index is not None:
         occurrence["cell_index"] = cell_index
     if key is not None:
         occurrence["key"] = key
-    return {"code": code, "occurrence": occurrence, "value": value}
+    return {"code": code, "occurrence": occurrence, "value": value, **context}
 
 
 def _canonicalize_cells(
@@ -739,6 +741,8 @@ def _canonicalize_cells(
                         cell_index=index,
                         key="lat",
                         value=row.get("lat"),
+                        label=label,
+                        value_present="lat" in row,
                     )
                 )
             if lon is None:
@@ -749,6 +753,8 @@ def _canonicalize_cells(
                         cell_index=index,
                         key="lon",
                         value=row.get("lon"),
+                        label=label,
+                        value_present="lon" in row,
                     )
                 )
             if lat is None or lon is None:
@@ -796,11 +802,17 @@ def _parse_dwell_s(params: dict, errors: list[str]) -> float:
     return value_f
 
 
-def _default_beam_hopping(params: dict) -> str:
-    if str(params.get("beam_mode", "single")).strip().lower() != "multiple":
+def _default_beam_hopping(
+    params: dict, active_beam_count: int | None = None
+) -> str:
+    beam_mode = str(params.get("beam_mode", "single")).strip().lower()
+    if beam_mode != "multiple":
         return "off"
-    beams = params.get("beams")
-    return "pre_scheduled" if isinstance(beams, list) and len(beams) > 1 else "off"
+    active_count = active_beam_count
+    if not isinstance(active_count, int) or isinstance(active_count, bool):
+        beams = params.get("beams")
+        active_count = len(beams) if isinstance(beams, list) else 0
+    return "pre_scheduled" if active_count > 1 else "off"
 
 
 def _parse_b1_choice(
@@ -925,6 +937,7 @@ def _parse_rf_params(
     *,
     path_default_min_elevation_deg: float = 5.0,
     attach_earth_fixed_errors: bool = False,
+    active_beam_count: int | None = None,
 ) -> dict:
     """Parse RF parameters from any source into a canonical dict.
 
@@ -998,11 +1011,20 @@ def _parse_rf_params(
         params, b1_errors, b1_error_entries
     )
     cell_lattice = _parse_cell_lattice(params, b1_errors)
+    if isinstance(cell_lattice, dict):
+        lattice_entries = validate_cell_lattice_inputs(
+            cell_lattice,
+            n_f=params.get("freq_reuse_factor"),
+            dual_pol=params.get("dual_pol", False),
+            single_card=str(params.get("beam_mode", "single")).lower() != "multiple",
+        )
+        b1_error_entries.extend(lattice_entries)
+        b1_errors.extend(entry["code"] for entry in lattice_entries)
     dwell_s = _parse_dwell_s(params, b1_errors)
     beam_hopping = _parse_b1_choice(
         params,
         "beam_hopping",
-        _default_beam_hopping(params),
+        _default_beam_hopping(params, active_beam_count),
         {"off", "pre_scheduled"},
         b1_errors,
     )
@@ -1206,7 +1228,9 @@ def _parse_rf_params(
             parsed["_b1_error_entries"] = b1_error_entries
             return parsed
         raise RfParamParseError(
-            "Invalid RF request parameters", codes=all_structured_errors
+            "Invalid RF request parameters",
+            codes=all_structured_errors,
+            entries=b1_error_entries,
         )
     return parsed
 
@@ -1233,6 +1257,7 @@ def parse_rf_params(
     *,
     path_default_min_elevation_deg: float = 5.0,
     collect_errors: bool = False,
+    active_beam_count: int | None = None,
 ) -> dict:
     """Parse RF parameters and optionally collect key-specific parser errors.
 
@@ -1242,7 +1267,9 @@ def parse_rf_params(
     """
     if not collect_errors:
         return _parse_rf_params(
-            params, path_default_min_elevation_deg=path_default_min_elevation_deg
+            params,
+            path_default_min_elevation_deg=path_default_min_elevation_deg,
+            active_beam_count=active_beam_count,
         )
 
     working = dict(params)
@@ -1253,6 +1280,7 @@ def parse_rf_params(
                 working,
                 path_default_min_elevation_deg=path_default_min_elevation_deg,
                 attach_earth_fixed_errors=True,
+                active_beam_count=active_beam_count,
             )
         except RfKeyError as exc:
             parser_errors.extend(
@@ -1299,6 +1327,7 @@ def parse_rf_params(
     fallback = _parse_rf_params(
         {"rf_schema_version": 2, "clutter_mode": "disabled"},
         path_default_min_elevation_deg=path_default_min_elevation_deg,
+        active_beam_count=active_beam_count,
     )
     fallback["rf_param_errors"] = parser_errors
     fallback["parser_errors"] = parser_errors

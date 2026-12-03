@@ -65,6 +65,23 @@
         {"label": "C02", "lat": 0.0, "lon": 180.0, "freq_group": 1, "pol": "A"},
         {"label": "C03", "lat": 0.0, "lon": -179.191516, "freq_group": 1, "pol": "A"}
       ]
+    },
+    {
+      "name": "wrap_rounds_to_positive_180",
+      "input": {
+        "centre_lat": 0.0,
+        "centre_lon": 179.5957585221462,
+        "cell_diameter_km": 90.0,
+        "rows": 1,
+        "columns": 2,
+        "colours": 1,
+        "n_f": 1,
+        "dual_pol": false
+      },
+      "expected": [
+        {"label": "C01", "lat": 0.0, "lon": 179.191517, "freq_group": 1, "pol": "A"},
+        {"label": "C02", "lat": 0.0, "lon": 180.0, "freq_group": 1, "pol": "A"}
+      ]
     }
   ]
 }
