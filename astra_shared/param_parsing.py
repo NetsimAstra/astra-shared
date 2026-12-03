@@ -621,6 +621,144 @@ def _parse_min_elevation_deg(params: dict, default: float) -> tuple[float, str |
 # decision D8). One rule for the GUI, the engines and the CLI batch tool; the
 # UI form and its run-list upload use the same number.
 MAX_EARTH_FIXED_TARGETS = 1_000
+MAX_EARTH_FIXED_CELLS = 1_000
+
+
+def _strict_json_equal(left, right) -> bool:
+    """JSON equality that keeps booleans distinct from numbers."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _strict_json_equal(left[key], right[key]) for key in left
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _strict_json_equal(a, b) for a, b in zip(left, right)
+        )
+    return left == right
+
+
+def _finite_json_number(value) -> float | int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return value if math.isfinite(float(value)) else None
+    except OverflowError:
+        return None
+
+
+def _canonicalize_cells(params: dict, errors: list[str]) -> tuple[list[dict], bool]:
+    """Decode cells without raising, returning rows and raw non-empty presence."""
+    sources = []
+    if "cells_json" in params and params.get("cells_json") not in (None, ""):
+        try:
+            decoded = params["cells_json"]
+            sources.append(json.loads(decoded) if isinstance(decoded, str) else decoded)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            errors.append("invalid_cells_json")
+    if "cells" in params:
+        # JSON null is the empty cell list.
+        sources.append([] if params.get("cells") is None else params.get("cells"))
+
+    canonical_sources: list[list[dict]] = []
+    raw_nonempty = False
+    for source in sources:
+        if not isinstance(source, list):
+            errors.append("cells_not_list")
+            continue
+        raw_nonempty = raw_nonempty or bool(source)
+        if len(source) > MAX_EARTH_FIXED_CELLS:
+            errors.append("cells_too_many")
+            continue
+        canonical: list[dict] = []
+        labels: set[str] = set()
+        for index, row in enumerate(source, start=1):
+            if not isinstance(row, dict):
+                errors.append("cell_not_object")
+                continue
+            raw_label = row.get("label")
+            if raw_label is None or raw_label == "":
+                label = f"Cell-{index}"
+            elif isinstance(raw_label, str):
+                label = raw_label
+            else:
+                errors.append("cell_label_invalid")
+                continue
+            if label in labels:
+                errors.append("cell_label_duplicate")
+            labels.add(label)
+
+            lat = _finite_json_number(row.get("lat"))
+            lon = _finite_json_number(row.get("lon"))
+            if lat is None:
+                errors.append("cell_coordinate_invalid")
+            if lon is None:
+                errors.append("cell_coordinate_invalid")
+            if lat is None or lon is None:
+                continue
+            canonical.append(
+                {
+                    "label": label,
+                    "lat": lat,
+                    "lon": lon,
+                    "freq_group": row.get("freq_group", 1),
+                    "pol": row.get("pol", "A"),
+                }
+            )
+        canonical_sources.append(canonical)
+
+    if len(canonical_sources) == 2 and not _strict_json_equal(
+        canonical_sources[0], canonical_sources[1]
+    ):
+        errors.append("conflicting_cells_sources")
+    return (canonical_sources[0] if canonical_sources else []), raw_nonempty
+
+
+def _parse_cell_lattice(params: dict, errors: list[str]) -> dict | None:
+    if "cell_lattice" not in params or params.get("cell_lattice") is None:
+        return None
+    value = params.get("cell_lattice")
+    if not isinstance(value, dict):
+        errors.append("cell_lattice_not_object")
+        return None
+    return dict(value)
+
+
+def _parse_dwell_s(params: dict, errors: list[str]) -> float:
+    if "dwell_s" not in params:
+        return 0.001
+    raw = params.get("dwell_s")
+    value = _finite_json_number(raw)
+    if value is None:
+        errors.append("dwell_s_invalid")
+        return 0.001
+    value_f = float(value)
+    if value_f <= 0.0 or value_f > 86_400.0:
+        errors.append("dwell_s_invalid")
+        return 0.001
+    return value_f
+
+
+def _default_beam_hopping(params: dict) -> str:
+    if str(params.get("beam_mode", "single")).strip().lower() != "multiple":
+        return "off"
+    beams = params.get("beams")
+    return "pre_scheduled" if isinstance(beams, list) and len(beams) > 1 else "off"
+
+
+def _parse_b1_choice(
+    params: dict,
+    key: str,
+    default: str,
+    accepted: set[str],
+    errors: list[str],
+) -> str:
+    value = params.get(key, default)
+    if not isinstance(value, str) or value not in accepted:
+        errors.append(f"{key}_invalid")
+        return default
+    return value
 
 
 def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
@@ -798,6 +936,33 @@ def _parse_rf_params(
     )
 
     earth_fixed_errors: list[str] = []
+    b1_errors: list[str] = []
+    cells, raw_cells_nonempty = _canonicalize_cells(params, b1_errors)
+    cell_lattice = _parse_cell_lattice(params, b1_errors)
+    dwell_s = _parse_dwell_s(params, b1_errors)
+    beam_hopping = _parse_b1_choice(
+        params,
+        "beam_hopping",
+        _default_beam_hopping(params),
+        {"off", "pre_scheduled"},
+        b1_errors,
+    )
+    illumination_pattern = _parse_b1_choice(
+        params,
+        "illumination_pattern",
+        "interleaved",
+        {"interleaved", "consecutive"},
+        b1_errors,
+    )
+    rx_pattern = _parse_b1_choice(
+        params,
+        "rx_pattern",
+        "isotropic",
+        {"isotropic", "s465"},
+        b1_errors,
+    )
+    if rx_pattern == "s465":
+        b1_errors.append("rx_pattern_s465_unsupported")
     if pointing_error:
         earth_fixed_errors.append(pointing_error)
     assignment_rule, assignment_error = _normalize_assignment_rule(
@@ -830,7 +995,7 @@ def _parse_rf_params(
     if "debug_target_reachability" in params:
         earth_fixed_errors.append("debug_target_reachability_not_public")
     targets = _canonicalize_targets(params, earth_fixed_errors)
-    if pointing_mode == "earth_fixed" and not targets:
+    if pointing_mode == "earth_fixed" and not targets and not raw_cells_nonempty:
         earth_fixed_errors.append("earth_fixed_targets_required")
     if pointing_mode == "earth_fixed" and antenna_model == "phased_array":
         earth_fixed_errors.append("earth_fixed_phased_array_unsupported")
@@ -945,16 +1110,23 @@ def _parse_rf_params(
         "assignment_rule": assignment_rule,
         "max_steer_deg": max_steer_deg,
         "targets": targets,
+        "cells": cells,
+        "cell_lattice": cell_lattice,
+        "beam_hopping": beam_hopping,
+        "illumination_pattern": illumination_pattern,
+        "dwell_s": dwell_s,
+        "rx_pattern": rx_pattern,
     }
-    if earth_fixed_errors:
+    all_structured_errors = list(dict.fromkeys(b1_errors + earth_fixed_errors))
+    if all_structured_errors:
         if attach_earth_fixed_errors:
             # Collect mode (R8-S1): report the Earth-Fixed codes but keep the
             # parsed pointing mode and the valid target rows, as main did, so
             # callers such as the scalar point fallback still see earth_fixed.
-            parsed["_earth_fixed_errors"] = list(dict.fromkeys(earth_fixed_errors))
+            parsed["_earth_fixed_errors"] = all_structured_errors
             return parsed
         raise RfParamParseError(
-            "Invalid RF request parameters", codes=earth_fixed_errors
+            "Invalid RF request parameters", codes=all_structured_errors
         )
     return parsed
 

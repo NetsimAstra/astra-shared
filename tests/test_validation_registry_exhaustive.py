@@ -98,6 +98,27 @@ _PARSER_FIXTURES = [
     },
     {**_CLUTTER_OFF, "pointing_mode": "earth_fixed", "targets": []},
     {**_EARTH_FIXED, "antenna_model": "phased_array"},
+    {**_CLUTTER_OFF, "cells": "not a list"},
+    {**_CLUTTER_OFF, "cells": ["not an object"]},
+    {**_CLUTTER_OFF, "cells": [{"label": 7, "lat": 0, "lon": 0}]},
+    {
+        **_CLUTTER_OFF,
+        "cells": [
+            {"label": "same", "lat": 0, "lon": 0},
+            {"label": "same", "lat": 1, "lon": 1},
+        ],
+    },
+    {**_CLUTTER_OFF, "cells": [{"lat": "bad", "lon": 0}]},
+    {**_CLUTTER_OFF, "cells": [{"lat": 0, "lon": 0}] * 1_001},
+    {**_CLUTTER_OFF, "cells_json": "not json"},
+    {
+        **_CLUTTER_OFF,
+        "cells": [{"lat": 0, "lon": 0}],
+        "cells_json": json.dumps([{"lat": 1, "lon": 1}]),
+    },
+    {**_CLUTTER_OFF, "cell_lattice": "not an object"},
+    {**_CLUTTER_OFF, "dwell_s": "0.002"},
+    {**_CLUTTER_OFF, "rx_pattern": "s465"},
 ]
 
 # Validator branches beyond the parser's own codes: (parsed-RF overrides, kwargs).
@@ -115,6 +136,28 @@ _VALIDATOR_FIXTURES = [
             "probe_dynamic_adapters": True,
             "candidate_loss_probe_status": "ready",
         },
+    ),
+    (
+        {"targets": [], "cells": [{"lat": 0, "lon": 0}], "assignment_rule": "highest_cn"},
+        {"analysis_mode": "point"},
+    ),
+    (
+        {"pointing_mode": "nadir", "cells": [{"lat": 0, "lon": 0}]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {"cells": [{"lat": 0, "lon": 0}]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {
+            "targets": [],
+            "cells": [
+                {"lat": 95, "lon": 181, "freq_group": True, "pol": "C"}
+            ],
+            "assignment_rule": "highest_cn",
+        },
+        {"analysis_mode": "coverage"},
     ),
 ]
 

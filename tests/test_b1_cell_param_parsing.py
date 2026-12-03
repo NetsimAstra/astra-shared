@@ -1,0 +1,127 @@
+import json
+
+import pytest
+
+from astra_shared.param_parsing import RfParamParseError, parse_rf_params
+
+
+BASE = {
+    "rf_schema_version": 1,
+    "clutter_mode": "disabled",
+    "clutter_percentile": 50.0,
+}
+CELL = {"label": "C1", "lat": 12.5, "lon": 77.25}
+
+
+def parse(extra=None, **kwargs):
+    return parse_rf_params({**BASE, **(extra or {})}, **kwargs)
+
+
+def errors(extra):
+    return parse(extra, collect_errors=True)["rf_param_errors"]
+
+
+def test_b1_defaults_are_normalized_in_one_place():
+    rf = parse()
+    assert rf["cells"] == []
+    assert rf["cell_lattice"] is None
+    assert rf["beam_hopping"] == "off"
+    assert rf["illumination_pattern"] == "interleaved"
+    assert rf["dwell_s"] == 0.001
+    assert rf["rx_pattern"] == "isotropic"
+
+
+def test_cell_defaults_and_null_values():
+    rf = parse({"cells": [{"lat": 1, "lon": 2}], "cell_lattice": None})
+    assert rf["cells"] == [
+        {"label": "Cell-1", "lat": 1, "lon": 2, "freq_group": 1, "pol": "A"}
+    ]
+    assert parse({"cells": None})["cells"] == []
+    assert rf["cell_lattice"] is None
+
+
+def test_cells_json_decodes_and_agrees_with_native_cells():
+    rf = parse({"cells": [CELL], "cells_json": json.dumps([CELL])})
+    assert rf["cells"][0]["label"] == "C1"
+    assert rf["cells"][0]["freq_group"] == 1
+    assert "conflicting_cells_sources" not in rf.get("rf_param_errors", [])
+
+
+@pytest.mark.parametrize("value", ["bad", 3, {"lat": 0}, True])
+def test_cells_must_be_a_list_without_raising_in_collect_mode(value):
+    assert "cells_not_list" in errors({"cells": value})
+
+
+@pytest.mark.parametrize("value", ["x", True, None, float("inf"), 10**400])
+def test_cell_coordinate_type_is_strict_and_overflow_safe(value):
+    codes = errors({"cells": [{"lat": value, "lon": value}]})
+    assert "cell_coordinate_invalid" in codes
+
+
+def test_cell_row_and_label_errors_are_typed():
+    assert "cell_not_object" in errors({"cells": ["not an object"]})
+    assert "cell_label_invalid" in errors(
+        {"cells": [{"label": 7, "lat": 0, "lon": 0}]}
+    )
+    assert "cell_label_duplicate" in errors(
+        {
+            "cells": [
+                {"label": "same", "lat": 0, "lon": 0},
+                {"label": "same", "lat": 1, "lon": 1},
+            ]
+        }
+    )
+
+
+def test_cells_sources_use_strict_json_equality():
+    native = [{**CELL, "freq_group": True}]
+    encoded = [{**CELL, "freq_group": 1}]
+    assert "conflicting_cells_sources" in errors(
+        {"cells": native, "cells_json": json.dumps(encoded)}
+    )
+
+
+def test_malformed_cells_json_and_lattice_are_typed():
+    assert "invalid_cells_json" in errors({"cells_json": "not json"})
+    assert "cell_lattice_not_object" in errors({"cell_lattice": "2x4"})
+
+
+@pytest.mark.parametrize(
+    "value", ["0.002", True, None, [], float("inf"), 10**400, 0, -1, 86_400.1]
+)
+def test_dwell_s_requires_a_finite_in_range_json_number(value):
+    assert "dwell_s_invalid" in errors({"dwell_s": value})
+
+
+@pytest.mark.parametrize("value", [5e-324, 0.002, 86_400])
+def test_dwell_s_accepts_finite_numbers_at_frozen_bounds(value):
+    assert parse({"dwell_s": value})["dwell_s"] == value
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "code"),
+    [
+        ("beam_hopping", "random", "beam_hopping_invalid"),
+        ("illumination_pattern", "random", "illumination_pattern_invalid"),
+        ("rx_pattern", "random", "rx_pattern_invalid"),
+        ("rx_pattern", "s465", "rx_pattern_s465_unsupported"),
+    ],
+)
+def test_b1_choice_values_have_typed_errors(key, value, code):
+    assert code in errors({key: value})
+
+
+def test_multiple_beam_default_resolves_to_pre_scheduled():
+    rf = parse({"beam_mode": "multiple", "beams": [{}, {}]})
+    assert rf["beam_hopping"] == "pre_scheduled"
+
+
+def test_earth_fixed_cells_satisfy_parser_ground_list_requirement():
+    rf = parse({"pointing_mode": "earth_fixed", "cells": [CELL]})
+    assert rf["cells"]
+
+
+def test_non_collect_mode_raises_the_same_typed_code():
+    with pytest.raises(RfParamParseError) as caught:
+        parse({"dwell_s": "0.002"})
+    assert caught.value.codes == ["dwell_s_invalid"]

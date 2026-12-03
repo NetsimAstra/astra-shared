@@ -5,6 +5,28 @@ from __future__ import annotations
 import math
 
 
+def earth_fixed_list_kind(rf_params: dict | None) -> str | None:
+    """Classify the normalized Earth-fixed ground list.
+
+    A list counts only when it is non-empty.  JSON ``null`` therefore behaves
+    like an empty list.  Malformed non-list values are deliberately treated as
+    empty here: the shared parser's typed row must refuse them before a caller
+    branches on this discriminator.
+    """
+    rf = rf_params or {}
+    if rf.get("pointing_mode") != "earth_fixed":
+        return None
+    has_targets = isinstance(rf.get("targets"), list) and bool(rf.get("targets"))
+    has_cells = isinstance(rf.get("cells"), list) and bool(rf.get("cells"))
+    if has_targets and has_cells:
+        return "both"
+    if has_targets:
+        return "targets"
+    if has_cells:
+        return "cells"
+    return None
+
+
 def clutter_scoring_enabled(rf_params: dict | None) -> bool:
     """True when the versioned clutter model is switched on for this request.
 
@@ -92,6 +114,89 @@ _VALIDATION_MESSAGES = {
     "conflicting_targets_sources": (
         "targets",
         "Targets JSON and targets list disagree.",
+    ),
+    "invalid_cells_json": ("cells_json", "Cells JSON is malformed."),
+    "cells_not_list": ("cells", "Cells must be a list."),
+    "cells_too_many": ("cells", "A run can have at most 1,000 cells."),
+    "cell_not_object": ("cells", "Each cell must be an object."),
+    "cell_label_invalid": ("cells", "Each cell label must be text."),
+    "cell_label_duplicate": ("cells", "Cell labels must be unique."),
+    "cell_coordinate_invalid": (
+        "cells",
+        "Cell latitude and longitude must be finite JSON numbers.",
+    ),
+    "cell_lat_out_of_range": ("cells", "Cell latitude is outside -90 to 90 degrees."),
+    "cell_lon_out_of_range": (
+        "cells",
+        "Cell longitude is outside -180 to 180 degrees.",
+    ),
+    "cell_freq_group_invalid": ("cells", "Cell frequency group is invalid."),
+    "cell_pol_invalid": ("cells", "Cell polarization sense must be A or B."),
+    "conflicting_cells_sources": (
+        "cells",
+        "Cells JSON and cells list disagree.",
+    ),
+    "cell_lattice_not_object": (
+        "cell_lattice",
+        "Cell lattice settings must be an object.",
+    ),
+    "cell_lattice_centre_lat_out_of_range": (
+        "cell_lattice",
+        "Cell lattice centre latitude is outside -80 to 80 degrees.",
+    ),
+    "cell_lattice_row_out_of_range": (
+        "cell_lattice",
+        "A generated cell lattice row is outside -90 to 90 degrees.",
+    ),
+    "cell_lattice_too_many": (
+        "cell_lattice",
+        "A cell lattice can generate at most 1,000 cells.",
+    ),
+    "cell_lattice_input_invalid": (
+        "cell_lattice",
+        "A cell lattice input has an invalid type or range.",
+    ),
+    "cell_lattice_colours_invalid": (
+        "cell_lattice",
+        "The cell lattice colour plan is not valid for this frequency plan.",
+    ),
+    "dwell_s_invalid": (
+        "dwell_s",
+        "dwell_s must be a finite number above 0 and at most 86400 seconds.",
+    ),
+    "earth_fixed_targets_and_cells": (
+        "cells",
+        "Earth-fixed pointing cannot use targets and cells together.",
+    ),
+    "cells_require_earth_fixed": (
+        "pointing_mode",
+        "Earth-moving pointing needs an empty cell set.",
+    ),
+    "cells_required": (
+        "cells",
+        "Earth-fixed beams mode needs at least one cell.",
+    ),
+    "cells_point_analysis_unsupported": (
+        "analysis_mode",
+        "Point Analysis with cells is not supported in this release.",
+    ),
+    "earth_fixed_footprint_unsupported": (
+        "analysis_mode",
+        "Footprint does not support Earth-fixed pointing in this release.",
+    ),
+    "assignment_rule_cells_highest_elevation_only": (
+        "assignment_rule",
+        "Cells require the highest_elevation assignment rule.",
+    ),
+    "beam_hopping_invalid": ("beam_hopping", "Beam hopping value is invalid."),
+    "illumination_pattern_invalid": (
+        "illumination_pattern",
+        "Illumination pattern value is invalid.",
+    ),
+    "rx_pattern_invalid": ("rx_pattern", "Receiver pattern value is invalid."),
+    "rx_pattern_s465_unsupported": (
+        "rx_pattern",
+        "S.465 receive pattern is not supported in this release.",
     ),
     "targets_required": (
         "targets",
@@ -481,9 +586,15 @@ def validate_earth_fixed_request(
     if pointing_mode not in {"nadir", "earth_fixed"}:
         errors.append("invalid_pointing_mode")
     if pointing_mode != "earth_fixed":
+        if isinstance(rf_params.get("cells"), list) and rf_params.get("cells"):
+            errors.append("cells_require_earth_fixed")
         return list(dict.fromkeys(errors))
+    list_kind = earth_fixed_list_kind(rf_params)
+    if list_kind == "both":
+        errors.append("earth_fixed_targets_and_cells")
     if analysis_mode in {"footprint", "multibeam"}:
-        errors.append("earth_fixed_analysis_mode_unsupported")
+        errors.append("earth_fixed_footprint_unsupported")
+        return list(dict.fromkeys(errors))
     # [rev3: REV2-03] Earth-fixed Coverage through the UI CLI has no configured
     # manifest / client_sat_id / coverage_result_id wiring (deferred to Phase 2,
     # see plan section 13 item 0) and must be rejected at this boundary. The web
@@ -495,9 +606,40 @@ def validate_earth_fixed_request(
         == "phased_array"
     ):
         errors.append("earth_fixed_phased_array_unsupported")
-    if not rf_params.get("targets") and fallback_target is None:
-        errors.append("earth_fixed_targets_required")
-    if rf_params.get("assignment_rule") == "highest_cn":
+    if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
+        errors.append("cells_point_analysis_unsupported")
+    if list_kind is None and fallback_target is None:
+        errors.append(
+            "cells_required" if analysis_mode == "coverage" else "earth_fixed_targets_required"
+        )
+    if list_kind == "cells" and rf_params.get("assignment_rule") != "highest_elevation":
+        errors.append("assignment_rule_cells_highest_elevation_only")
+    if list_kind == "cells":
+        for cell in rf_params.get("cells", []):
+            lat = cell.get("lat")
+            lon = cell.get("lon")
+            if isinstance(lat, (int, float)) and not isinstance(lat, bool):
+                if lat < -90.0 or lat > 90.0:
+                    errors.append("cell_lat_out_of_range")
+            if isinstance(lon, (int, float)) and not isinstance(lon, bool):
+                if lon < -180.0 or lon > 180.0:
+                    errors.append("cell_lon_out_of_range")
+            group = cell.get("freq_group", 1)
+            try:
+                group_value = float(group)
+            except (OverflowError, TypeError, ValueError):
+                group_value = math.nan
+            if isinstance(group, bool) or not (
+                isinstance(group, (int, float))
+                and math.isfinite(group_value)
+                and group_value.is_integer()
+                and group_value >= 1
+            ):
+                errors.append("cell_freq_group_invalid")
+            pol = cell.get("pol", "A")
+            if not isinstance(pol, str) or pol not in {"A", "B"}:
+                errors.append("cell_pol_invalid")
+    if list_kind != "cells" and rf_params.get("assignment_rule") == "highest_cn":
         availability = get_highest_cn_availability(
             entry_point,
             rf_params,
