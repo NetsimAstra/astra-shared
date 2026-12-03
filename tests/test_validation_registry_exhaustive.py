@@ -118,11 +118,11 @@ _PARSER_FIXTURES = [
     },
     {**_CLUTTER_OFF, "cell_lattice": "not an object"},
     {**_CLUTTER_OFF, "dwell_s": "0.002"},
-    {**_CLUTTER_OFF, "rx_pattern": "s465"},
 ]
 
 # Validator branches beyond the parser's own codes: (parsed-RF overrides, kwargs).
 _VALIDATOR_FIXTURES = [
+    ({"rx_pattern": "s465"}, {"analysis_mode": "point"}),
     ({}, {"analysis_mode": "footprint"}),
     ({}, {"analysis_mode": "coverage", "entry_point": "ui_cli"}),
     (

@@ -2,6 +2,8 @@ import pytest
 
 from astra_shared.earth_fixed_validation import (
     earth_fixed_list_kind,
+    request_validation_error_envelope,
+    validate_b1_cell_entries,
     validate_earth_fixed_request,
 )
 
@@ -74,6 +76,9 @@ def test_cells_point_and_footprint_are_refused_by_analysis_code():
 def test_cell_ranges_colours_and_assignment_are_validated():
     rf = {
         "pointing_mode": "earth_fixed",
+        "beam_mode": "multiple",
+        "freq_reuse_factor": 2,
+        "dual_pol": False,
         "assignment_rule": "highest_cn",
         "cells": [{**CELL, "lat": 95, "lon": 181, "freq_group": True, "pol": "C"}],
     }
@@ -91,6 +96,8 @@ def test_cell_ranges_colours_and_assignment_are_validated():
 def test_bad_frequency_group_never_raises(value):
     rf = {
         "pointing_mode": "earth_fixed",
+        "beam_mode": "multiple",
+        "freq_reuse_factor": 2,
         "assignment_rule": "highest_elevation",
         "cells": [{**CELL, "freq_group": value}],
     }
@@ -103,6 +110,7 @@ def test_bad_frequency_group_never_raises(value):
 def test_bad_polarization_never_raises(value):
     rf = {
         "pointing_mode": "earth_fixed",
+        "beam_mode": "multiple",
         "assignment_rule": "highest_elevation",
         "cells": [{**CELL, "pol": value}],
     }
@@ -115,3 +123,99 @@ def test_footprint_refusal_hides_the_empty_list_row():
     assert validate_earth_fixed_request(
         {"pointing_mode": "earth_fixed"}, analysis_mode="footprint"
     ) == ["earth_fixed_footprint_unsupported"]
+
+
+def test_freq_group_must_not_exceed_frequency_group_count():
+    rf = {
+        "pointing_mode": "earth_fixed",
+        "beam_mode": "multiple",
+        "freq_reuse_factor": 2,
+        "dual_pol": True,
+        "assignment_rule": "highest_elevation",
+        "cells": [{**CELL, "freq_group": 3}],
+    }
+    assert validate_earth_fixed_request(rf, analysis_mode="coverage") == [
+        "cell_freq_group_invalid"
+    ]
+
+
+def test_sense_b_requires_dual_polarization_on_multiple_card():
+    rf = {
+        "pointing_mode": "earth_fixed",
+        "beam_mode": "multiple",
+        "freq_reuse_factor": 2,
+        "dual_pol": False,
+        "assignment_rule": "highest_elevation",
+        "cells": [{**CELL, "pol": "B"}],
+    }
+    assert validate_earth_fixed_request(rf, analysis_mode="coverage") == [
+        "cell_pol_b_requires_dual_pol"
+    ]
+
+
+def test_single_card_keeps_parked_cell_colours_without_validating_them():
+    rf = {
+        "pointing_mode": "earth_fixed",
+        "beam_mode": "single",
+        "freq_reuse_factor": 1,
+        "dual_pol": False,
+        "assignment_rule": "highest_elevation",
+        "cells": [{**CELL, "freq_group": 9, "pol": "B"}],
+    }
+    assert validate_earth_fixed_request(rf, analysis_mode="coverage") == []
+
+
+def test_malformed_nonempty_cells_do_not_add_empty_set_error():
+    rf = {
+        "pointing_mode": "earth_fixed",
+        "assignment_rule": "highest_elevation",
+        "cells": [],
+        "rf_param_errors": ["cell_coordinate_invalid"],
+        "rf_param_error_entries": [
+            {
+                "code": "cell_coordinate_invalid",
+                "occurrence": {"cell_index": 1, "key": "lat"},
+                "value": "x",
+            }
+        ],
+    }
+    assert validate_earth_fixed_request(rf, analysis_mode="coverage") == [
+        "cell_coordinate_invalid"
+    ]
+
+
+def test_occurrence_entries_keep_two_cells_that_fail_the_same_rule():
+    rf = {
+        "pointing_mode": "earth_fixed",
+        "beam_mode": "multiple",
+        "freq_reuse_factor": 2,
+        "dual_pol": True,
+        "cells": [
+            {**CELL, "label": "C1", "lat": 95},
+            {**CELL, "label": "C2", "lat": -95},
+        ],
+    }
+    entries = validate_b1_cell_entries(rf)
+    assert [entry["code"] for entry in entries] == [
+        "cell_lat_out_of_range",
+        "cell_lat_out_of_range",
+    ]
+    assert [entry["occurrence"]["cell_index"] for entry in entries] == [1, 2]
+
+    envelope = request_validation_error_envelope(entries)
+    assert [
+        entry["occurrence"]["cell_index"] for entry in envelope["errors"]
+    ] == [1, 2]
+
+
+def test_footprint_precedes_s465_and_hides_empty_cells():
+    rf = {
+        "pointing_mode": "earth_fixed",
+        "assignment_rule": "highest_elevation",
+        "rx_pattern": "s465",
+        "cells": [],
+    }
+    assert validate_earth_fixed_request(rf, analysis_mode="footprint") == [
+        "earth_fixed_footprint_unsupported",
+        "rx_pattern_s465_unsupported",
+    ]

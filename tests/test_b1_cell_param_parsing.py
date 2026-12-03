@@ -32,7 +32,13 @@ def test_b1_defaults_are_normalized_in_one_place():
 
 
 def test_cell_defaults_and_null_values():
-    rf = parse({"cells": [{"lat": 1, "lon": 2}], "cell_lattice": None})
+    rf = parse(
+        {
+            "pointing_mode": "earth_fixed",
+            "cells": [{"lat": 1, "lon": 2}],
+            "cell_lattice": None,
+        }
+    )
     assert rf["cells"] == [
         {"label": "Cell-1", "lat": 1, "lon": 2, "freq_group": 1, "pol": "A"}
     ]
@@ -41,7 +47,13 @@ def test_cell_defaults_and_null_values():
 
 
 def test_cells_json_decodes_and_agrees_with_native_cells():
-    rf = parse({"cells": [CELL], "cells_json": json.dumps([CELL])})
+    rf = parse(
+        {
+            "pointing_mode": "earth_fixed",
+            "cells": [CELL],
+            "cells_json": json.dumps([CELL]),
+        }
+    )
     assert rf["cells"][0]["label"] == "C1"
     assert rf["cells"][0]["freq_group"] == 1
     assert "conflicting_cells_sources" not in rf.get("rf_param_errors", [])
@@ -104,7 +116,6 @@ def test_dwell_s_accepts_finite_numbers_at_frozen_bounds(value):
         ("beam_hopping", "random", "beam_hopping_invalid"),
         ("illumination_pattern", "random", "illumination_pattern_invalid"),
         ("rx_pattern", "random", "rx_pattern_invalid"),
-        ("rx_pattern", "s465", "rx_pattern_s465_unsupported"),
     ],
 )
 def test_b1_choice_values_have_typed_errors(key, value, code):
@@ -116,9 +127,63 @@ def test_multiple_beam_default_resolves_to_pre_scheduled():
     assert rf["beam_hopping"] == "pre_scheduled"
 
 
+def test_parked_single_card_beams_do_not_enable_hopping():
+    rf = parse({"beam_mode": "single", "beams": [{}, {}]})
+    assert rf["beam_hopping"] == "off"
+
+
 def test_earth_fixed_cells_satisfy_parser_ground_list_requirement():
     rf = parse({"pointing_mode": "earth_fixed", "cells": [CELL]})
     assert rf["cells"]
+
+
+def test_cells_without_pointing_mode_keep_the_engine_specific_code():
+    parsed = parse({"cells": [CELL]}, collect_errors=True)
+    assert parsed["rf_param_errors"] == ["cells_pointing_mode_missing"]
+
+
+@pytest.mark.parametrize("value", ["nearest", "highest_cn"])
+def test_cells_use_the_cells_specific_assignment_rule_code(value):
+    parsed = parse(
+        {
+            "pointing_mode": "earth_fixed",
+            "assignment_rule": value,
+            "cells": [CELL],
+        },
+        collect_errors=True,
+    )
+    assert parsed["rf_param_errors"] == [
+        "assignment_rule_cells_highest_elevation_only"
+    ]
+
+
+def test_both_lists_hide_the_cells_assignment_rule_code():
+    parsed = parse(
+        {
+            "pointing_mode": "earth_fixed",
+            "assignment_rule": "nearest",
+            "cells": [CELL],
+            "targets": [
+                {"target_id": "T1", "target_lat": 0.0, "target_lon": 0.0}
+            ],
+        },
+        collect_errors=True,
+    )
+    assert "assignment_rule_cells_highest_elevation_only" not in parsed[
+        "rf_param_errors"
+    ]
+
+
+def test_coordinate_failures_keep_one_occurrence_per_key():
+    parsed = parse(
+        {"pointing_mode": "earth_fixed", "cells": [{"lat": "x", "lon": None}]},
+        collect_errors=True,
+    )
+    assert parsed["rf_param_errors"] == ["cell_coordinate_invalid"]
+    assert [entry["occurrence"] for entry in parsed["rf_param_error_entries"]] == [
+        {"cell_index": 1, "key": "lat"},
+        {"cell_index": 1, "key": "lon"},
+    ]
 
 
 def test_non_collect_mode_raises_the_same_typed_code():

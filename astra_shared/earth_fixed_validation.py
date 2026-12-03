@@ -116,22 +116,47 @@ _VALIDATION_MESSAGES = {
         "Targets JSON and targets list disagree.",
     ),
     "invalid_cells_json": ("cells_json", "Cells JSON is malformed."),
-    "cells_not_list": ("cells", "Cells must be a list."),
-    "cells_too_many": ("cells", "A run can have at most 1,000 cells."),
-    "cell_not_object": ("cells", "Each cell must be an object."),
+    "cells_not_list": (
+        "cells",
+        "cells: expected a list of cells (got <type>). Give cells as a list of objects with lat and lon.",
+    ),
+    "cells_too_many": (
+        "cells",
+        "cells: at most 1000 cells, got <count>. Remove cells until the list holds 1000 or fewer.",
+    ),
+    "cell_not_object": (
+        "cells",
+        "cell <n>: expected an object with lat and lon (got <type>). Give each cell as an object.",
+    ),
     "cell_label_invalid": ("cells", "Each cell label must be text."),
-    "cell_label_duplicate": ("cells", "Cell labels must be unique."),
+    "cell_label_duplicate": (
+        "cells",
+        "cells: duplicate label <label>, and each cell needs its own label. Give each cell a different label.",
+    ),
     "cell_coordinate_invalid": (
         "cells",
-        "Cell latitude and longitude must be finite JSON numbers.",
+        "cell <label>: <field> must be a number in degrees (got <type>). Set <field> to a number.",
     ),
-    "cell_lat_out_of_range": ("cells", "Cell latitude is outside -90 to 90 degrees."),
+    "cell_lat_out_of_range": (
+        "cells",
+        "cell <label>: lat must be from -90 to 90 degrees (got <value>). Set lat to a value from -90 to 90.",
+    ),
     "cell_lon_out_of_range": (
         "cells",
-        "Cell longitude is outside -180 to 180 degrees.",
+        "cell <label>: lon must be from -180 to 180 degrees (got <value>). Set lon to a value from -180 to 180.",
     ),
-    "cell_freq_group_invalid": ("cells", "Cell frequency group is invalid."),
-    "cell_pol_invalid": ("cells", "Cell polarization sense must be A or B."),
+    "cell_freq_group_invalid": (
+        "cells",
+        "cell <label>: freq_group must be in [1, <Nf>] (got <value>). Set a group from 1 to <Nf>.",
+    ),
+    "cell_pol_invalid": (
+        "cells",
+        "cell <label>: pol must be A or B (got <value>). Set pol to A or B.",
+    ),
+    "cell_pol_b_requires_dual_pol": (
+        "cells",
+        "cell <label>: pol is B, but dual polarization is off. Set pol to A.",
+    ),
     "conflicting_cells_sources": (
         "cells",
         "Cells JSON and cells list disagree.",
@@ -142,61 +167,71 @@ _VALIDATION_MESSAGES = {
     ),
     "cell_lattice_centre_lat_out_of_range": (
         "cell_lattice",
-        "Cell lattice centre latitude is outside -80 to 80 degrees.",
+        "cell_lattice: the centre latitude must be within 80 degrees of the equator (got <value>). Set centre_lat to a value from -80 to 80.",
     ),
     "cell_lattice_row_out_of_range": (
         "cell_lattice",
-        "A generated cell lattice row is outside -90 to 90 degrees.",
+        "cell_lattice: the outer row lies at latitude <lat> degrees, and each row must lie within 90 degrees of the equator. Use fewer rows or a smaller cell diameter.",
     ),
     "cell_lattice_too_many": (
         "cell_lattice",
-        "A cell lattice can generate at most 1,000 cells.",
+        "cell_lattice: <rows> rows x <columns> columns give <count> cells, and the limit is 1000 cells. Use fewer rows or columns.",
     ),
     "cell_lattice_input_invalid": (
         "cell_lattice",
-        "A cell lattice input has an invalid type or range.",
+        "cell_lattice: <field> must be <range> (got <value>). Set <field> to <range>.",
     ),
     "cell_lattice_colours_invalid": (
         "cell_lattice",
-        "The cell lattice colour plan is not valid for this frequency plan.",
+        "cell_lattice.colours: the generator accepts 1, 3, or 4 colours, at most <Nf>, or 4 colours with 2 groups and dual polarization (got <value>). Set colours to one of these values.",
     ),
     "dwell_s_invalid": (
         "dwell_s",
-        "dwell_s must be a finite number above 0 and at most 86400 seconds.",
+        "dwell_s must be a finite number of seconds above 0 and at most 86400 (got <value>). Set a dwell time above 0 s and at most 86400 s.",
     ),
     "earth_fixed_targets_and_cells": (
         "cells",
-        "Earth-fixed pointing cannot use targets and cells together.",
+        "pointing_mode: earth_fixed takes one list, and this project has <targets> targets and <cells> cells. On the Single beam card, clear the targets (Clear all in the target table) or the cells (Clear Cells).",
     ),
     "cells_require_earth_fixed": (
         "pointing_mode",
-        "Earth-moving pointing needs an empty cell set.",
+        "pointing_mode: earth_moving needs an empty cell set, got <count> cells. Clear the cells to use earth_moving.",
+    ),
+    "cells_pointing_mode_missing": (
+        "pointing_mode",
+        "pointing_mode: a request with cells needs pointing_mode earth_fixed, and this request has no pointing_mode. Set pointing_mode to earth_fixed.",
     ),
     "cells_required": (
         "cells",
-        "Earth-fixed beams mode needs at least one cell.",
+        "cells: the <mode> mode needs at least one cell, and the cell list is empty. Add a cell to the list.",
     ),
     "cells_point_analysis_unsupported": (
         "analysis_mode",
-        "Point Analysis with cells is not supported in this release.",
+        "Point Analysis with cells is not available in this release. Cells run in Coverage. Clear the cells, or run Coverage.",
     ),
     "earth_fixed_footprint_unsupported": (
         "analysis_mode",
-        "Footprint does not support Earth-fixed pointing in this release.",
+        "Earth-fixed pointing is not supported for this analysis_mode, which takes earth_moving pointing only. Set pointing_mode to earth_moving.",
     ),
     "assignment_rule_cells_highest_elevation_only": (
         "assignment_rule",
-        "Cells require the highest_elevation assignment rule.",
+        "assignment_rule: expected highest_elevation with cells (got <value>). Set assignment_rule to highest_elevation.",
     ),
-    "beam_hopping_invalid": ("beam_hopping", "Beam hopping value is invalid."),
+    "beam_hopping_invalid": (
+        "beam_hopping",
+        "beam_hopping: expected off or pre_scheduled (got <value>). Set beam_hopping to off or pre_scheduled.",
+    ),
     "illumination_pattern_invalid": (
         "illumination_pattern",
-        "Illumination pattern value is invalid.",
+        "illumination_pattern: expected consecutive or interleaved (got <value>). Set illumination_pattern to consecutive or interleaved.",
     ),
-    "rx_pattern_invalid": ("rx_pattern", "Receiver pattern value is invalid."),
+    "rx_pattern_invalid": (
+        "rx_pattern",
+        "rx_pattern: expected isotropic (got <value>). Set rx_pattern to isotropic.",
+    ),
     "rx_pattern_s465_unsupported": (
         "rx_pattern",
-        "S.465 receive pattern is not supported in this release.",
+        "rx_pattern: this release uses an isotropic receive antenna, and s465 is not available. Remove rx_pattern or set it to isotropic.",
     ),
     "targets_required": (
         "targets",
@@ -504,12 +539,29 @@ def validation_error_detail(code: str) -> dict:
     }
 
 
-def request_validation_error_envelope(codes: list[str]) -> dict:
+def request_validation_error_envelope(codes: list[str | dict]) -> dict:
+    errors = []
+    seen = set()
+    for item in codes:
+        if isinstance(item, dict):
+            code = item.get("code")
+            occurrence = item.get("occurrence", {})
+            marker = (code, tuple(sorted(occurrence.items())))
+            if not code or marker in seen:
+                continue
+            seen.add(marker)
+            detail = validation_error_detail(code)
+            detail.update(item)
+            errors.append(detail)
+            continue
+        marker = (item, ())
+        if not item or marker in seen:
+            continue
+        seen.add(marker)
+        errors.append(validation_error_detail(item))
     return {
         "error": "request_validation_failed",
-        "errors": [
-            validation_error_detail(code) for code in dedupe_preserving_order(codes)
-        ],
+        "errors": errors,
     }
 
 
@@ -567,6 +619,113 @@ _NO_PROBE_STATUSES_BY_ENTRY_POINT = {
     "rf_log": frozenset({"no_visible_snapshot", "visible_no_reachable_target"}),
 }
 
+_MALFORMED_CELL_CODES = frozenset(
+    {
+        "invalid_cells_json",
+        "cells_not_list",
+        "cells_too_many",
+        "cell_not_object",
+        "cell_label_invalid",
+        "cell_label_duplicate",
+        "cell_coordinate_invalid",
+        "conflicting_cells_sources",
+    }
+)
+
+
+def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
+    """Return occurrence-aware B1 cell-row failures.
+
+    The legacy validator still returns stable codes.  B1 callers that render a
+    refusal use these entries so two cells (or two keys of one cell) survive to
+    the typed envelope instead of being collapsed by code-level deduplication.
+    """
+    entries = list(rf_params.get("rf_param_error_entries", []))
+    cells = rf_params.get("cells")
+    if not isinstance(cells, list):
+        return entries
+
+    multiple_card = rf_params.get("beam_mode") == "multiple"
+    n_f = rf_params.get("freq_reuse_factor")
+    n_f_valid = (
+        isinstance(n_f, int)
+        and not isinstance(n_f, bool)
+        and 1 <= n_f <= 8
+    )
+    dual_pol = rf_params.get("dual_pol") is True
+
+    for index, cell in enumerate(cells, start=1):
+        if not isinstance(cell, dict):
+            continue
+        label = cell.get("label", f"Cell-{index}")
+        lat = cell.get("lat")
+        lon = cell.get("lon")
+        if isinstance(lat, (int, float)) and not isinstance(lat, bool):
+            if lat < -90.0 or lat > 90.0:
+                entries.append(
+                    {
+                        "code": "cell_lat_out_of_range",
+                        "occurrence": {"cell_index": index, "key": "lat"},
+                        "label": label,
+                        "value": lat,
+                    }
+                )
+        if isinstance(lon, (int, float)) and not isinstance(lon, bool):
+            if lon < -180.0 or lon > 180.0:
+                entries.append(
+                    {
+                        "code": "cell_lon_out_of_range",
+                        "occurrence": {"cell_index": index, "key": "lon"},
+                        "label": label,
+                        "value": lon,
+                    }
+                )
+        if not multiple_card:
+            continue
+        group = cell.get("freq_group", 1)
+        try:
+            group_value = float(group)
+        except (OverflowError, TypeError, ValueError):
+            group_value = math.nan
+        group_valid = (
+            not isinstance(group, bool)
+            and isinstance(group, (int, float))
+            and math.isfinite(group_value)
+            and group_value.is_integer()
+            and group_value >= 1
+            and (not n_f_valid or group_value <= n_f)
+        )
+        if not group_valid:
+            entries.append(
+                {
+                    "code": "cell_freq_group_invalid",
+                    "occurrence": {"cell_index": index, "key": "freq_group"},
+                    "label": label,
+                    "value": group,
+                    "n_f": n_f,
+                }
+            )
+        pol = cell.get("pol", "A")
+        if not isinstance(pol, str) or pol not in {"A", "B"}:
+            entries.append(
+                {
+                    "code": "cell_pol_invalid",
+                    "occurrence": {"cell_index": index, "key": "pol"},
+                    "label": label,
+                    "value": pol,
+                }
+            )
+        elif pol == "B" and not dual_pol:
+            entries.append(
+                {
+                    "code": "cell_pol_b_requires_dual_pol",
+                    "occurrence": {"cell_index": index, "key": "pol"},
+                    "label": label,
+                    "value": pol,
+                }
+            )
+    return entries
+
 
 def validate_earth_fixed_request(
     rf_params: dict,
@@ -586,14 +745,42 @@ def validate_earth_fixed_request(
     if pointing_mode not in {"nadir", "earth_fixed"}:
         errors.append("invalid_pointing_mode")
     if pointing_mode != "earth_fixed":
-        if isinstance(rf_params.get("cells"), list) and rf_params.get("cells"):
+        if (
+            "cells_pointing_mode_missing" not in errors
+            and isinstance(rf_params.get("cells"), list)
+            and rf_params.get("cells")
+        ):
             errors.append("cells_require_earth_fixed")
+        if rf_params.get("rx_pattern") == "s465":
+            errors.append("rx_pattern_s465_unsupported")
         return list(dict.fromkeys(errors))
     list_kind = earth_fixed_list_kind(rf_params)
     if list_kind == "both":
+        errors = [
+            code
+            for code in errors
+            if code
+            not in {
+                "assignment_rule_cells_highest_elevation_only",
+                "cells_point_analysis_unsupported",
+            }
+        ]
         errors.append("earth_fixed_targets_and_cells")
     if analysis_mode in {"footprint", "multibeam"}:
+        errors = [
+            code
+            for code in errors
+            if code
+            not in {
+                "earth_fixed_targets_and_cells",
+                "earth_fixed_targets_required",
+                "cells_required",
+                "rx_pattern_s465_unsupported",
+            }
+        ]
         errors.append("earth_fixed_footprint_unsupported")
+        if rf_params.get("rx_pattern") == "s465":
+            errors.append("rx_pattern_s465_unsupported")
         return list(dict.fromkeys(errors))
     # [rev3: REV2-03] Earth-fixed Coverage through the UI CLI has no configured
     # manifest / client_sat_id / coverage_result_id wiring (deferred to Phase 2,
@@ -608,37 +795,17 @@ def validate_earth_fixed_request(
         errors.append("earth_fixed_phased_array_unsupported")
     if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
         errors.append("cells_point_analysis_unsupported")
-    if list_kind is None and fallback_target is None:
+    has_malformed_cells = any(code in _MALFORMED_CELL_CODES for code in errors)
+    if list_kind is None and fallback_target is None and not has_malformed_cells:
         errors.append(
             "cells_required" if analysis_mode == "coverage" else "earth_fixed_targets_required"
         )
     if list_kind == "cells" and rf_params.get("assignment_rule") != "highest_elevation":
         errors.append("assignment_rule_cells_highest_elevation_only")
     if list_kind == "cells":
-        for cell in rf_params.get("cells", []):
-            lat = cell.get("lat")
-            lon = cell.get("lon")
-            if isinstance(lat, (int, float)) and not isinstance(lat, bool):
-                if lat < -90.0 or lat > 90.0:
-                    errors.append("cell_lat_out_of_range")
-            if isinstance(lon, (int, float)) and not isinstance(lon, bool):
-                if lon < -180.0 or lon > 180.0:
-                    errors.append("cell_lon_out_of_range")
-            group = cell.get("freq_group", 1)
-            try:
-                group_value = float(group)
-            except (OverflowError, TypeError, ValueError):
-                group_value = math.nan
-            if isinstance(group, bool) or not (
-                isinstance(group, (int, float))
-                and math.isfinite(group_value)
-                and group_value.is_integer()
-                and group_value >= 1
-            ):
-                errors.append("cell_freq_group_invalid")
-            pol = cell.get("pol", "A")
-            if not isinstance(pol, str) or pol not in {"A", "B"}:
-                errors.append("cell_pol_invalid")
+        errors.extend(entry["code"] for entry in validate_b1_cell_entries(rf_params))
+    if rf_params.get("rx_pattern") == "s465":
+        errors.append("rx_pattern_s465_unsupported")
     if list_kind != "cells" and rf_params.get("assignment_rule") == "highest_cn":
         availability = get_highest_cn_availability(
             entry_point,

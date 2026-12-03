@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "name": "worked_example",
+      "input": {
+        "centre_lat": 0.0,
+        "centre_lon": 0.0,
+        "cell_diameter_km": 90.0,
+        "rows": 4,
+        "columns": 8,
+        "colours": 4,
+        "n_f": 4,
+        "dual_pol": false
+      },
+      "expected": [
+        {"label": "C01", "lat": -1.057329, "lon": -2.829693, "freq_group": 1, "pol": "A"},
+        {"label": "C02", "lat": -1.057329, "lon": -2.021209, "freq_group": 2, "pol": "A"},
+        {"label": "C03", "lat": -1.057329, "lon": -1.212726, "freq_group": 1, "pol": "A"},
+        {"label": "C04", "lat": -1.057329, "lon": -0.404242, "freq_group": 2, "pol": "A"},
+        {"label": "C05", "lat": -1.057329, "lon": 0.404242, "freq_group": 1, "pol": "A"},
+        {"label": "C06", "lat": -1.057329, "lon": 1.212726, "freq_group": 2, "pol": "A"},
+        {"label": "C07", "lat": -1.057329, "lon": 2.021209, "freq_group": 1, "pol": "A"},
+        {"label": "C08", "lat": -1.057329, "lon": 2.829693, "freq_group": 2, "pol": "A"},
+        {"label": "C09", "lat": -0.352443, "lon": -2.425451, "freq_group": 3, "pol": "A"},
+        {"label": "C10", "lat": -0.352443, "lon": -1.616968, "freq_group": 4, "pol": "A"},
+        {"label": "C11", "lat": -0.352443, "lon": -0.808484, "freq_group": 3, "pol": "A"},
+        {"label": "C12", "lat": -0.352443, "lon": 0.0, "freq_group": 4, "pol": "A"},
+        {"label": "C13", "lat": -0.352443, "lon": 0.808484, "freq_group": 3, "pol": "A"},
+        {"label": "C14", "lat": -0.352443, "lon": 1.616968, "freq_group": 4, "pol": "A"},
+        {"label": "C15", "lat": -0.352443, "lon": 2.425451, "freq_group": 3, "pol": "A"},
+        {"label": "C16", "lat": -0.352443, "lon": 3.233935, "freq_group": 4, "pol": "A"},
+        {"label": "C17", "lat": 0.352443, "lon": -2.829693, "freq_group": 2, "pol": "A"},
+        {"label": "C18", "lat": 0.352443, "lon": -2.021209, "freq_group": 1, "pol": "A"},
+        {"label": "C19", "lat": 0.352443, "lon": -1.212726, "freq_group": 2, "pol": "A"},
+        {"label": "C20", "lat": 0.352443, "lon": -0.404242, "freq_group": 1, "pol": "A"},
+        {"label": "C21", "lat": 0.352443, "lon": 0.404242, "freq_group": 2, "pol": "A"},
+        {"label": "C22", "lat": 0.352443, "lon": 1.212726, "freq_group": 1, "pol": "A"},
+        {"label": "C23", "lat": 0.352443, "lon": 2.021209, "freq_group": 2, "pol": "A"},
+        {"label": "C24", "lat": 0.352443, "lon": 2.829693, "freq_group": 1, "pol": "A"},
+        {"label": "C25", "lat": 1.057329, "lon": -2.425451, "freq_group": 4, "pol": "A"},
+        {"label": "C26", "lat": 1.057329, "lon": -1.616968, "freq_group": 3, "pol": "A"},
+        {"label": "C27", "lat": 1.057329, "lon": -0.808484, "freq_group": 4, "pol": "A"},
+        {"label": "C28", "lat": 1.057329, "lon": 0.0, "freq_group": 3, "pol": "A"},
+        {"label": "C29", "lat": 1.057329, "lon": 0.808484, "freq_group": 4, "pol": "A"},
+        {"label": "C30", "lat": 1.057329, "lon": 1.616968, "freq_group": 3, "pol": "A"},
+        {"label": "C31", "lat": 1.057329, "lon": 2.425451, "freq_group": 4, "pol": "A"},
+        {"label": "C32", "lat": 1.057329, "lon": 3.233935, "freq_group": 3, "pol": "A"}
+      ]
+    },
+    {
+      "name": "antimeridian",
+      "input": {
+        "centre_lat": 0.0,
+        "centre_lon": 180.0,
+        "cell_diameter_km": 90.0,
+        "rows": 1,
+        "columns": 3,
+        "colours": 1,
+        "n_f": 1,
+        "dual_pol": false
+      },
+      "expected": [
+        {"label": "C01", "lat": 0.0, "lon": 179.191516, "freq_group": 1, "pol": "A"},
+        {"label": "C02", "lat": 0.0, "lon": 180.0, "freq_group": 1, "pol": "A"},
+        {"label": "C03", "lat": 0.0, "lon": -179.191516, "freq_group": 1, "pol": "A"}
+      ]
+    }
+  ]
+}

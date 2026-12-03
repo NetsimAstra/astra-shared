@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from astra_shared.cell_lattice import (
@@ -21,6 +24,18 @@ def generate(**overrides):
     }
     values.update(overrides)
     return generate_cell_lattice(**values)
+
+
+def test_checked_in_parity_fixture_matches_shared_generator():
+    fixture_path = Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["schema_version"] == 1
+    assert {case["name"] for case in fixture["cases"]} == {
+        "worked_example",
+        "antimeridian",
+    }
+    for case in fixture["cases"]:
+        assert generate_cell_lattice(**case["input"]) == case["expected"]
 
 
 def test_worked_example_geometry_offset_labels_and_colours():
