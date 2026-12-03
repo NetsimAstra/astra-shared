@@ -462,6 +462,25 @@ def test_typed_entries_render_counts_and_follow_table_order():
     assert all("<" not in entry["message"] for entry in entries)
 
 
+def test_rendered_cell_entries_survive_request_envelope_without_losing_context():
+    parsed = parse(
+        {"pointing_mode": "earth_fixed", "beam_mode": "multiple",
+         "cells": [
+             {"label": "C1", "lat": 95, "lon": 0},
+             {"label": "C2", "lat": 96, "lon": 0},
+         ]},
+        collect_errors=True,
+    )
+    codes = validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    entries = validation_entries_for_codes(parsed, codes)
+    envelope = request_validation_error_envelope(entries)
+    latitude_entries = [item for item in envelope["errors"] if item["code"] == "cell_lat_out_of_range"]
+    assert [item["occurrence"]["cell_index"] for item in latitude_entries] == [1, 2]
+    assert "C1" in latitude_entries[0]["message"] and "95" in latitude_entries[0]["message"]
+    assert "C2" in latitude_entries[1]["message"] and "96" in latitude_entries[1]["message"]
+    json.dumps(envelope, allow_nan=False)
+
+
 def test_multiple_earth_fixed_targets_need_cells_but_single_targets_do_not():
     rf = {"pointing_mode": "earth_fixed", "beam_mode": "multiple",
           "targets": [{"label": "T1", "lat": 0, "lon": 0}], "cells": []}

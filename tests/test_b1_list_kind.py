@@ -1,6 +1,7 @@
 import pytest
 
 from astra_shared.earth_fixed_validation import (
+    earth_fixed_beams_mode,
     earth_fixed_list_kind,
     request_validation_error_envelope,
     validate_b1_cell_entries,
@@ -28,6 +29,39 @@ TARGET = {"target_id": "T1", "target_lat": 0.0, "target_lon": 0.0}
 )
 def test_earth_fixed_list_kind_table(rf, expected):
     assert earth_fixed_list_kind(rf) == expected
+
+
+@pytest.mark.parametrize(
+    ("rf", "expected"),
+    [
+        ({"pointing_mode": "earth_fixed", "beam_mode": "multiple", "cells": []}, True),
+        ({"pointing_mode": "earth_fixed", "beam_mode": "multiple", "targets": [TARGET]}, True),
+        ({"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": [CELL]}, True),
+        ({"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": [CELL], "targets": [TARGET]}, False),
+        ({"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": []}, False),
+        ({"pointing_mode": "nadir", "beam_mode": "multiple", "cells": [CELL]}, False),
+    ],
+)
+def test_c15_earth_fixed_beams_mode_uses_card_and_ground_list(rf, expected):
+    assert earth_fixed_beams_mode(rf) is expected
+
+
+@pytest.mark.parametrize(
+    "rf",
+    [
+        {"pointing_mode": "earth_fixed", "beam_mode": "single", "targets": [TARGET]},
+        {"pointing_mode": "earth_moving", "beam_mode": "single"},
+        {"pointing_mode": "nadir", "beam_mode": "multiple"},
+    ],
+)
+def test_cell_coordinate_row_is_checked_even_outside_cells_only_mode(rf):
+    errors = validate_earth_fixed_request(
+        {**rf, "cells": [{**CELL, "lat": 95, "freq_group": 9}]},
+        analysis_mode="coverage",
+    )
+    assert "cell_lat_out_of_range" in errors
+    if rf["beam_mode"] == "multiple":
+        assert "cell_freq_group_invalid" in errors
 
 
 def test_cells_coverage_is_accepted_with_required_assignment_rule():

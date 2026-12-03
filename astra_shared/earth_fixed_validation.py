@@ -44,6 +44,21 @@ def earth_fixed_list_kind(rf_params: dict | None) -> str | None:
     return None
 
 
+def earth_fixed_beams_mode(rf_params: dict | None) -> bool:
+    """C-15's effective beam mode, independent of the selected ground list."""
+    rf = rf_params or {}
+    if rf.get("pointing_mode") != "earth_fixed":
+        return False
+    if rf.get("beam_mode") == "multiple":
+        return True
+    return (
+        rf.get("beam_mode") == "single"
+        and isinstance(rf.get("cells"), list)
+        and bool(rf["cells"])
+        and not (isinstance(rf.get("targets"), list) and rf["targets"])
+    )
+
+
 def clutter_scoring_enabled(rf_params: dict | None) -> bool:
     """True when the versioned clutter model is switched on for this request.
 
@@ -707,7 +722,18 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
             if not code or marker in seen:
                 continue
             seen.add(marker)
-            detail = validation_error_detail(code, item)
+            # Callers may supply a fully rendered entry from
+            # validation_entries_for_codes(). Rendering it again would lose
+            # the original label/value context and insert defaults instead.
+            if isinstance(item.get("message"), str):
+                detail = {
+                    "code": code,
+                    "message": item["message"],
+                    "field": item.get("field"),
+                    "category": item.get("category"),
+                }
+            else:
+                detail = validation_error_detail(code, item)
             if occurrence:
                 detail["occurrence"] = occurrence
             errors.append(detail)
@@ -1016,6 +1042,7 @@ def validate_earth_fixed_request(
 ) -> list[str]:
     """Return stable request errors for the Section 1 contract."""
     errors = list(rf_params.get("rf_param_errors", []))
+    cell_codes = [entry["code"] for entry in validate_b1_cell_entries(rf_params)]
     if (
         rf_params.get("beam_mode") == "multiple"
         and "tx_power_dbw_invalid" in errors
@@ -1037,8 +1064,7 @@ def validate_earth_fixed_request(
             and rf_params.get("cells")
         ):
             errors.append("cells_require_earth_fixed")
-        if pointing_error:
-            errors.extend(entry["code"] for entry in validate_b1_cell_entries(rf_params))
+        errors.extend(cell_codes)
         if rf_params.get("rx_pattern") == "s465":
             errors.append("rx_pattern_s465_unsupported")
         return list(dict.fromkeys(errors))
@@ -1072,6 +1098,7 @@ def validate_earth_fixed_request(
         errors.append("earth_fixed_footprint_unsupported")
         if rf_params.get("rx_pattern") == "s465":
             errors.append("rx_pattern_s465_unsupported")
+        errors.extend(cell_codes)
         return list(dict.fromkeys(errors))
     # [rev3: REV2-03] Earth-fixed Coverage through the UI CLI has no configured
     # manifest / client_sat_id / coverage_result_id wiring (deferred to Phase 2,
@@ -1100,8 +1127,7 @@ def validate_earth_fixed_request(
         )
     if list_kind == "cells" and rf_params.get("assignment_rule") != "highest_elevation":
         errors.append("assignment_rule_cells_highest_elevation_only")
-    if list_kind == "cells":
-        errors.extend(entry["code"] for entry in validate_b1_cell_entries(rf_params))
+    errors.extend(cell_codes)
     if rf_params.get("rx_pattern") == "s465":
         errors.append("rx_pattern_s465_unsupported")
     if list_kind != "cells" and rf_params.get("assignment_rule") == "highest_cn":
