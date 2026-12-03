@@ -83,5 +83,37 @@
         {"label": "C02", "lat": 0.0, "lon": 180.0, "freq_group": 1, "pol": "A"}
       ]
     }
+  ],
+  "spot_checks": [
+    {
+      "name": "computed_longitude_below_manufactured_tie",
+      "input": {
+        "centre_lat": -68.4,
+        "centre_lon": 141.468379,
+        "cell_diameter_km": 1.692,
+        "rows": 2,
+        "columns": 500,
+        "colours": 1,
+        "n_f": 3,
+        "dual_pol": false
+      },
+      "index": 275,
+      "expected": {"label": "C276", "lat": -68.406568, "lon": 142.518197, "freq_group": 1, "pol": "A"}
+    },
+    {
+      "name": "shortest_decimal_below_tie",
+      "input": {
+        "centre_lat": 0.0000024999999999999998,
+        "centre_lon": 0,
+        "cell_diameter_km": 1,
+        "rows": 1,
+        "columns": 1,
+        "colours": 1,
+        "n_f": 3,
+        "dual_pol": false
+      },
+      "index": 0,
+      "expected": {"label": "C01", "lat": 0.000002, "lon": 0.0, "freq_group": 1, "pol": "A"}
+    }
   ]
 }

@@ -3,6 +3,23 @@
 from __future__ import annotations
 
 import math
+import re
+
+
+def resolve_pointing_mode(raw: dict) -> tuple[object, str | None, str | None]:
+    """Resolve key presence before interpreting a stored pointing token."""
+    if "pointing_mode" not in raw:
+        return None, "nadir", None
+    token = raw["pointing_mode"]
+    if isinstance(token, str):
+        normalized = token.strip().lower()
+        if normalized in {"nadir", "earth_moving", "earth-moving"}:
+            return token, "nadir", None
+        if normalized in {"earth_fixed", "earth-fixed", "targeted"}:
+            return token, "earth_fixed", None
+        if normalized == "lattice_hold":
+            return token, None, "pointing_mode_lattice_hold_unsupported"
+    return token, None, "invalid_pointing_mode"
 
 
 def earth_fixed_list_kind(rf_params: dict | None) -> str | None:
@@ -45,7 +62,11 @@ def _validation_meta(field: str | None, category: str, message: str) -> dict:
 _VALIDATION_MESSAGES = {
     "invalid_pointing_mode": (
         "pointing_mode",
-        "Antenna pointing must be nadir or earth_fixed.",
+        "pointing_mode: expected earth_moving or earth_fixed (got <value>). Set pointing_mode to earth_moving or earth_fixed.",
+    ),
+    "pointing_mode_lattice_hold_unsupported": (
+        "pointing_mode",
+        "pointing_mode: lattice_hold is not in this release, use earth_moving or earth_fixed",
     ),
     "pointing_mode_invalid": (
         "pointing_mode",
@@ -115,7 +136,7 @@ _VALIDATION_MESSAGES = {
         "targets",
         "Targets JSON and targets list disagree.",
     ),
-    "invalid_cells_json": ("cells_json", "Cells JSON is malformed."),
+    "invalid_cells_json": ("cells", "Cells JSON is malformed."),
     "cells_not_list": (
         "cells",
         "cells: expected a list of cells (got <type>). Give cells as a list of objects with lat and lon.",
@@ -192,6 +213,10 @@ _VALIDATION_MESSAGES = {
     "earth_fixed_targets_and_cells": (
         "cells",
         "pointing_mode: earth_fixed takes one list, and this project has <targets> targets and <cells> cells. On the Single beam card, clear the targets (Clear all in the target table) or the cells (Clear Cells).",
+    ),
+    "earth_fixed_multiple_requires_cells": (
+        "pointing_mode",
+        "pointing_mode: Earth-fixed beams on the Multiple beams card use cells, and this project has <targets> targets and no cells. Targets run on the Single beam card only. Select the Single beam card.",
     ),
     "cells_require_earth_fixed": (
         "pointing_mode",
@@ -517,6 +542,47 @@ EARTH_FIXED_VALIDATION_REGISTRY = {
 EARTH_FIXED_VALIDATION_REGISTRY["conflicting_coverage_assignment_chunk"]["category"] = (
     "cache_replay"
 )
+EARTH_FIXED_VALIDATION_REGISTRY["earth_fixed_footprint_unsupported"]["run_only"] = True
+
+# The spec's table order for B1 rows. Codes without a row retain parser order
+# ahead of these; existing Part I producers keep their own ordered list.
+_B1_TABLE_ORDER = {
+    "invalid_pointing_mode": 5902,
+    "pointing_mode_lattice_hold_unsupported": 5904,
+    "earth_fixed_phased_array_unsupported": 5908,
+    "earth_fixed_targets_and_cells": 5912,
+    "earth_fixed_multiple_requires_cells": 5914,
+    "assignment_rule_cells_highest_elevation_only": 5916,
+    "cells_required": 5920,
+    "earth_fixed_targets_required": 5920,
+    "cells_require_earth_fixed": 5922,
+    "cells_pointing_mode_missing": 5924,
+    "earth_fixed_footprint_unsupported": 5926,
+    "cells_point_analysis_unsupported": 5928,
+    "cells_not_list": 5932,
+    "cell_not_object": 5934,
+    "cell_coordinate_invalid": 5936,
+    "cells_too_many": 5938,
+    "cell_lattice_centre_lat_out_of_range": 5946,
+    "cell_lattice_row_out_of_range": 5947,
+    "cell_lattice_too_many": 5949,
+    "cell_lattice_input_invalid": 5949,
+    "cell_lattice_colours_invalid": 5969,
+    "cell_lat_out_of_range": 5951,
+    "cell_lon_out_of_range": 5951,
+    "cell_label_duplicate": 5952,
+    "cell_freq_group_invalid": 5967,
+    "cell_pol_invalid": 5967,
+    "cell_pol_b_requires_dual_pol": 5967,
+    "earth_fixed_beam_colour_not_used": 5971,
+    "earth_fixed_beam_bandwidth_not_used": 5971,
+    "earth_fixed_beam_pattern_mismatch": 5973,
+    "rx_pattern_invalid": 5975,
+    "rx_pattern_s465_unsupported": 5977,
+    "beam_hopping_invalid": 5979,
+    "illumination_pattern_invalid": 5981,
+    "dwell_s_invalid": 5985,
+}
 EARTH_FIXED_VALIDATION_MESSAGES = {
     code: meta["message"] for code, meta in EARTH_FIXED_VALIDATION_REGISTRY.items()
 }
@@ -543,6 +609,11 @@ def _json_type_name(value, *, present: bool = True) -> str:
     if isinstance(value, dict):
         return "object"
     if isinstance(value, (int, float)):
+        try:
+            if not math.isfinite(float(value)):
+                return "non-finite number"
+        except OverflowError:
+            return "non-finite number"
         return "number"
     return type(value).__name__
 
@@ -554,7 +625,10 @@ def _display_value(value) -> str:
         return "true" if value else "false"
     if isinstance(value, str):
         return value
-    return str(value)
+    try:
+        return str(value)
+    except ValueError:
+        return "integer too large to display"
 
 
 def _render_validation_message(template: str, context: dict) -> str:
@@ -581,10 +655,13 @@ def _render_validation_message(template: str, context: dict) -> str:
         "targets": context.get("targets", "?"),
         "cells": context.get("cells", "?"),
     }
-    message = template
-    for name, value in replacements.items():
-        message = message.replace(f"<{name}>", str(value))
-    return message
+    # Substitute against the original template in one pass: a label such as
+    # "C<type>" must remain literal after it replaces <label>.
+    return re.sub(
+        r"<([A-Za-z]+)>",
+        lambda match: str(replacements.get(match.group(1), match.group(0))),
+        template,
+    )
 
 
 def validation_error_detail(code: str, context: dict | None = None) -> dict:
@@ -592,9 +669,7 @@ def validation_error_detail(code: str, context: dict | None = None) -> dict:
     template = meta.get("message", "Validation failed.")
     return {
         "code": code,
-        "message": _render_validation_message(template, context or {})
-        if context
-        else template,
+        "message": _render_validation_message(template, context or {}),
         "field": meta.get("field"),
         "category": meta.get("category", "internal"),
     }
@@ -612,7 +687,8 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
                 continue
             seen.add(marker)
             detail = validation_error_detail(code, item)
-            detail.update(item)
+            if occurrence:
+                detail["occurrence"] = occurrence
             errors.append(detail)
             continue
         marker = (item, ())
@@ -624,6 +700,46 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
         "error": "request_validation_failed",
         "errors": errors,
     }
+
+
+def validation_entries_for_codes(rf_params: dict, codes: list[str]) -> list[dict]:
+    """Build the ordered B1 refusal entries without changing legacy code APIs."""
+    candidates = validate_b1_cell_entries(rf_params)
+    by_code: dict[str, list[dict]] = {}
+    for entry in candidates:
+        by_code.setdefault(entry["code"], []).append(entry)
+    ordered: list[tuple[int, int, dict]] = []
+    ordinal = 0
+    for code in dict.fromkeys(codes):
+        contexts = by_code.get(code) or [{}]
+        for context in contexts:
+            if code == "earth_fixed_targets_and_cells" and not context:
+                context = {
+                    "targets": len(rf_params.get("targets") or []),
+                    "cells": len(rf_params.get("cells") or []),
+                }
+            elif code == "earth_fixed_multiple_requires_cells" and not context:
+                context = {"targets": len(rf_params.get("targets") or [])}
+            elif code == "cells_required" and not context:
+                context = {"mode": "Coverage"}
+            detail = validation_error_detail(code, context)
+            occurrence = context.get("occurrence")
+            if occurrence:
+                detail["occurrence"] = occurrence
+            ordered.append((_B1_TABLE_ORDER.get(code, 0), ordinal, detail))
+            ordinal += 1
+    ordered.sort(key=lambda item: (item[0], item[1]))
+    seen: set[tuple] = set()
+    result: list[dict] = []
+    for _, _, detail in ordered:
+        marker = (
+            detail["code"],
+            tuple(sorted(detail.get("occurrence", {}).items())),
+        )
+        if marker not in seen:
+            seen.add(marker)
+            result.append(detail)
+    return result
 
 
 class EarthFixedValidationError(ValueError):
@@ -722,20 +838,31 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
 
     multiple_card = rf_params.get("beam_mode") == "multiple"
     n_f = rf_params.get("freq_reuse_factor")
+    if n_f is None:
+        n_f = 3
     n_f_valid = (
-        isinstance(n_f, int)
+        isinstance(n_f, (int, float))
         and not isinstance(n_f, bool)
         and 1 <= n_f <= 8
+        and int(n_f) == n_f
     )
     dual_pol = rf_params.get("dual_pol") is True
 
-    for index, cell in enumerate(cells, start=1):
+    source_indices = rf_params.get("_cell_source_indices", [])
+    for position, cell in enumerate(cells, start=1):
         if not isinstance(cell, dict):
             continue
+        index = source_indices[position - 1] if position <= len(source_indices) else position
         label = cell.get("label", f"Cell-{index}")
         lat = cell.get("lat")
         lon = cell.get("lon")
-        if isinstance(lat, (int, float)) and not isinstance(lat, bool):
+        coordinates_well_typed = all(
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+            for value in (lat, lon)
+        )
+        if coordinates_well_typed:
             if lat < -90.0 or lat > 90.0:
                 entries.append(
                     {
@@ -745,7 +872,7 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
                         "value": lat,
                     }
                 )
-        if isinstance(lon, (int, float)) and not isinstance(lon, bool):
+        if coordinates_well_typed:
             if lon < -180.0 or lon > 180.0:
                 entries.append(
                     {
@@ -777,7 +904,7 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
                     "occurrence": {"cell_index": index, "key": "freq_group"},
                     "label": label,
                     "value": group,
-                    "n_f": n_f,
+                    "n_f": int(n_f) if n_f_valid else 3,
                 }
             )
         pol = cell.get("pol", "A")
@@ -816,16 +943,29 @@ def validate_earth_fixed_request(
 ) -> list[str]:
     """Return stable request errors for the Section 1 contract."""
     errors = list(rf_params.get("rf_param_errors", []))
-    pointing_mode = rf_params.get("pointing_mode", "nadir")
-    if pointing_mode not in {"nadir", "earth_fixed"}:
-        errors.append("invalid_pointing_mode")
+    if (
+        rf_params.get("beam_mode") == "multiple"
+        and "tx_power_dbw_invalid" in errors
+    ):
+        return ["tx_power_dbw_invalid"]
+    pointing_error = rf_params.get("_pointing_mode_error")
+    if pointing_error is None:
+        _, resolved_mode, pointing_error = resolve_pointing_mode(rf_params)
+    else:
+        resolved_mode = None
+    pointing_mode = resolved_mode or rf_params.get("pointing_mode", "nadir")
+    if pointing_error and pointing_error not in errors:
+        errors.append(pointing_error)
     if pointing_mode != "earth_fixed":
         if (
-            "cells_pointing_mode_missing" not in errors
+            not pointing_error
+            and "cells_pointing_mode_missing" not in errors
             and isinstance(rf_params.get("cells"), list)
             and rf_params.get("cells")
         ):
             errors.append("cells_require_earth_fixed")
+        if pointing_error:
+            errors.extend(entry["code"] for entry in validate_b1_cell_entries(rf_params))
         if rf_params.get("rx_pattern") == "s465":
             errors.append("rx_pattern_s465_unsupported")
         return list(dict.fromkeys(errors))
@@ -841,6 +981,8 @@ def validate_earth_fixed_request(
             }
         ]
         errors.append("earth_fixed_targets_and_cells")
+    elif list_kind == "targets" and rf_params.get("beam_mode") == "multiple":
+        errors.append("earth_fixed_multiple_requires_cells")
     if analysis_mode in {"footprint", "multibeam"}:
         errors = [
             code
@@ -871,6 +1013,13 @@ def validate_earth_fixed_request(
     if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
         errors.append("cells_point_analysis_unsupported")
     has_malformed_cells = any(code in _MALFORMED_CELL_CODES for code in errors)
+    if analysis_mode == "coverage" or has_malformed_cells:
+        # The parser retains its legacy empty-target code for compatibility;
+        # the Coverage boundary renders the one Cells empty-set row instead.
+        errors = [
+            code for code in errors
+            if code not in {"earth_fixed_targets_required", "targets_required"}
+        ]
     if list_kind is None and fallback_target is None and not has_malformed_cells:
         errors.append(
             "cells_required" if analysis_mode == "coverage" else "earth_fixed_targets_required"

@@ -37,6 +37,8 @@ def test_checked_in_parity_fixture_matches_shared_generator():
     }
     for case in fixture["cases"]:
         assert generate_cell_lattice(**case["input"]) == case["expected"]
+    for case in fixture["spot_checks"]:
+        assert generate_cell_lattice(**case["input"])[case["index"]] == case["expected"]
 
 
 def test_worked_example_geometry_offset_labels_and_colours():
@@ -71,6 +73,14 @@ def test_three_colour_pattern_and_c100_label():
     cells = generate(rows=10, columns=10, colours=3, n_f=3)
     assert cells[-1]["label"] == "C100"
     assert [c["freq_group"] for c in cells[:10]] == [1, 2, 3, 1, 2, 3, 1, 2, 3, 1]
+    assert [c["freq_group"] for c in cells[10:14]] == [3, 1, 2, 3]
+
+
+def test_exact_cell_cap_and_label_after_c99():
+    cells = generate(rows=25, columns=40, colours=3, n_f=3, cell_diameter_km=0.001)
+    assert len(cells) == 1000
+    assert cells[99]["label"] == "C100"
+    assert cells[-1]["label"] == "C1000"
 
 
 @pytest.mark.parametrize(
@@ -108,10 +118,10 @@ def test_antimeridian_wrap_and_rounding_stay_in_frozen_interval():
         ({"cell_diameter_km": 0}, "cell_lattice_input_invalid"),
         ({"cell_diameter_km": 10_000.1}, "cell_lattice_input_invalid"),
         ({"rows": 0}, "cell_lattice_input_invalid"),
-        ({"rows": 2.0}, "cell_lattice_input_invalid"),
+        ({"rows": 2.5}, "cell_lattice_input_invalid"),
         ({"rows": True}, "cell_lattice_input_invalid"),
         ({"rows": 40, "columns": 26}, "cell_lattice_too_many"),
-        ({"rows": 1001, "columns": 1}, "cell_lattice_too_many"),
+        ({"rows": 1001, "columns": 1}, "cell_lattice_input_invalid"),
         ({"colours": 2}, "cell_lattice_colours_invalid"),
         (
             {"colours": 4, "n_f": 2, "dual_pol": False},
@@ -127,3 +137,12 @@ def test_invalid_lattice_refuses_without_partial_output(overrides, code):
     with pytest.raises(CellLatticeError) as caught:
         generate(**overrides)
     assert caught.value.code == code
+
+
+def test_whole_float_and_dimension_bounds():
+    assert len(generate(rows=4.0, columns=1.0)) == 4
+    assert len(generate(rows=1000, columns=1, cell_diameter_km=0.001)) == 1000
+    for dimension in (1001, 10**4000):
+        with pytest.raises(CellLatticeError) as caught:
+            generate(rows=dimension, columns=1)
+        assert caught.value.code == "cell_lattice_input_invalid"
