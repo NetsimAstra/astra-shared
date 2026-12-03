@@ -234,6 +234,14 @@ _VALIDATION_MESSAGES = {
         "analysis_mode",
         "Point Analysis with cells is not available in this release. Cells run in Coverage. Clear the cells, or run Coverage.",
     ),
+    "cells_coverage_worker_unavailable": (
+        "cells",
+        "Cells Coverage is unavailable until the Radio cells worker is installed.",
+    ),
+    "request_body_invalid_json": (
+        "body",
+        "The request body must be valid JSON.",
+    ),
     "earth_fixed_footprint_unsupported": (
         "analysis_mode",
         "Earth-fixed pointing is not supported for this analysis_mode, which takes earth_moving pointing only. Set pointing_mode to earth_moving.",
