@@ -632,6 +632,7 @@ _B1_TABLE_ORDER = {
     "cell_label_invalid": 5891,
     "tx_power_dbw_invalid": 5901,
     "max_steer_deg_invalid": 5907,
+    "max_steer_deg_out_of_range": 5907,
     "cell_freq_group_invalid": 5967,
     "cell_pol_invalid": 5967,
     "cell_pol_b_requires_dual_pol": 5967,

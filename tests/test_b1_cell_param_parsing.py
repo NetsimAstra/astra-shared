@@ -713,3 +713,10 @@ def test_malformed_target_still_counts_as_targets_not_empty_set():
     assert "target_lat_invalid" in codes
     assert "earth_fixed_targets_required" in codes
     assert "cells_required" not in codes
+
+
+def test_duplicate_label_precedes_numbered_max_steer_range():
+    parsed = parse(dict(pointing_mode="earth_fixed", beam_mode="multiple",
+                        cells=[CELL, CELL], max_steer_deg=95), collect_errors=True)
+    entries = validation_entries_for_codes(parsed, validate_earth_fixed_request(parsed, analysis_mode="coverage"))
+    assert [e["code"] for e in entries] == ["cell_label_duplicate", "max_steer_deg_out_of_range"]
