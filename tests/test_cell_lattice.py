@@ -152,3 +152,47 @@ def test_whole_float_and_dimension_bounds():
         with pytest.raises(CellLatticeError) as caught:
             generate(rows=dimension, columns=1)
         assert caught.value.code == "cell_lattice_input_invalid"
+
+
+def test_parity_fixture_patterns_labels_and_refusals():
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json").read_text())
+    for case in fixture["pattern_cases"]:
+        cells = generate_cell_lattice(**case["input"])
+        assert [c["freq_group"] for c in cells] == case["groups"], case["name"]
+        assert [c["pol"] for c in cells] == case["senses"], case["name"]
+        assert [c["label"] for c in cells] == [f"C{i:02d}" for i in range(1, len(cells)+1)]
+    for case in fixture["refusals"]:
+        with pytest.raises(CellLatticeError) as caught:
+            generate_cell_lattice(**case["input"])
+        assert caught.value.code == case["code"]
+
+
+def test_validator_accepts_exact_cap_and_rejects_above():
+    from astra_shared.cell_lattice import validate_cell_lattice_inputs
+    lattice = dict(centre_lat=0, centre_lon=0, cell_diameter_km=0.001,
+                   rows=25, columns=40, colours=3)
+    assert validate_cell_lattice_inputs(lattice, n_f=3) == []
+    codes = [e["code"] for e in validate_cell_lattice_inputs(dict(lattice, columns=41), n_f=3)]
+    assert "cell_lattice_too_many" in codes
+
+
+@pytest.mark.parametrize("before,after", [
+    ("cell_count > MAX_CELLS", "cell_count >= MAX_CELLS"),
+    ("((column - row // 2 - row) % 3)", "((column - row) % 3)"),
+    ('return colour - 2, "B"', 'return 5 - colour, "B"'),
+])
+def test_review_lattice_mutants_are_detected(before, after):
+    import astra_shared.cell_lattice as lattice
+    source = Path(lattice.__file__).read_text()
+    assert before in source
+    mutated = {}
+    exec(compile(source.replace(before, after, 1), "mutated_lattice", "exec"), mutated)
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json").read_text())
+    detected = False
+    for case in fixture["pattern_cases"]:
+        cells = mutated["generate_cell_lattice"](**case["input"])
+        detected |= [c["freq_group"] for c in cells] != case["groups"]
+        detected |= [c["pol"] for c in cells] != case["senses"]
+    exact_cap = dict(centre_lat=0, centre_lon=0, cell_diameter_km=0.001, rows=25, columns=40, colours=3)
+    detected |= bool(mutated["validate_cell_lattice_inputs"](exact_cap, n_f=3))
+    assert detected, (before, after)
