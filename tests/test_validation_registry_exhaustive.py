@@ -22,10 +22,20 @@ _CLUTTER_OFF = {
 _V2_CLUTTER_OFF = {"rf_schema_version": 2, "clutter_mode": "disabled"}
 _TARGET = {"label": "T", "target_lat": 0.0, "target_lon": 0.0}
 _EARTH_FIXED = {**_CLUTTER_OFF, "pointing_mode": "earth_fixed", "targets": [_TARGET]}
+_LATTICE = {"centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 90,
+            "rows": 1, "columns": 1, "colours": 1}
 
 # Each fixture drives one parser failure branch.
 _PARSER_FIXTURES = [
     {**_CLUTTER_OFF, "cell_lattice": "not an object"},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "centre_lat": 81}},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "rows": 30,
+                                      "cell_diameter_km": 1000}},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "rows": 40,
+                                      "columns": 26}},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "rows": "x"}},
+    {**_CLUTTER_OFF, "beam_mode": "multiple", "freq_reuse_factor": 3,
+     "cell_lattice": {**_LATTICE, "colours": 2}},
     {**_CLUTTER_OFF, "modulation": "FOO"},
     {**_CLUTTER_OFF, "digital_link": True},
     {**_CLUTTER_OFF, "mcs_selection": "auto"},
@@ -201,6 +211,10 @@ def _emitted_codes():
         codes.update(_parser_codes(params))
     for overrides, kwargs in _VALIDATOR_FIXTURES:
         rf = {**parse_rf_params(_EARTH_FIXED, collect_errors=True), **overrides}
+        if "targets" in overrides:
+            rf.pop("_raw_targets_count", None)
+        if "cells" in overrides:
+            rf.pop("_raw_cells_count", None)
         codes.update(validate_earth_fixed_request(rf, **kwargs))
     return codes
 
@@ -223,6 +237,11 @@ def _literal_codes(module):
                     found.add(value.value)
         if not isinstance(node, ast.Call):
             continue
+        callee = node.func.id if isinstance(node.func, ast.Name) else None
+        if callee in {"entry", "CellLatticeError"} and node.args:
+            first = node.args[0]
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                found.add(first.value)
         for keyword in node.keywords:
             if keyword.arg not in {"code", "invalid_code", "out_of_range_code"}:
                 continue

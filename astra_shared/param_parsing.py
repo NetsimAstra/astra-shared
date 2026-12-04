@@ -674,6 +674,18 @@ def _raw_ground_list_nonempty(params: dict, key: str) -> bool:
     return any(isinstance(value, list) and bool(value) for value in values)
 
 
+def _raw_ground_list_count(params: dict, key: str) -> int:
+    """Count sent rows before invalid members are removed by normalization."""
+    values = [params.get(key)]
+    encoded = params.get(f"{key}_json")
+    if encoded not in (None, ""):
+        try:
+            values.append(json.loads(encoded) if isinstance(encoded, str) else encoded)
+        except (TypeError, ValueError):
+            pass
+    return max((len(value) for value in values if isinstance(value, list)), default=0)
+
+
 def _cell_error_entry(
     code: str,
     *,
@@ -698,7 +710,8 @@ def _canonicalize_cells(
     if "cells_json" in params and params.get("cells_json") not in (None, ""):
         try:
             decoded = params["cells_json"]
-            sources.append(json.loads(decoded) if isinstance(decoded, str) else decoded)
+            decoded = json.loads(decoded) if isinstance(decoded, str) else decoded
+            sources.append([] if decoded is None else decoded)
         except (TypeError, ValueError, json.JSONDecodeError):
             errors.append("invalid_cells_json")
     if "cells" in params:
@@ -720,7 +733,6 @@ def _canonicalize_cells(
         if len(source) > MAX_EARTH_FIXED_CELLS:
             errors.append("cells_too_many")
             error_entries.append(_cell_error_entry("cells_too_many", value=len(source)))
-            continue
         canonical: list[dict] = []
         source_indices: list[int] = []
         labels: set[str] = set()
@@ -749,8 +761,10 @@ def _canonicalize_cells(
                         value=raw_label,
                     )
                 )
-                continue
-            if label in labels and label not in duplicated_labels:
+                # Keep checking this row's independent fields. A synthetic
+                # label is only for their messages, not duplicate detection.
+                label = f"Cell-{index}"
+            if isinstance(raw_label, (str, type(None))) and label in labels and label not in duplicated_labels:
                 errors.append("cell_label_duplicate")
                 error_entries.append(
                     _cell_error_entry(
@@ -762,7 +776,8 @@ def _canonicalize_cells(
                     )
                 )
                 duplicated_labels.add(label)
-            labels.add(label)
+            if isinstance(raw_label, (str, type(None))):
+                labels.add(label)
 
             lat = _finite_json_number(row.get("lat"))
             lon = _finite_json_number(row.get("lon"))
@@ -1169,26 +1184,23 @@ def _parse_rf_params(
 
     digital_link = _parse_bool(params, "digital_link", False)
     mcs_selection = _parse_mcs_selection(params)
-    cells_capacity_run = raw_cells_nonempty and pointing_mode == "earth_fixed"
     shannon_attenuation_factor = _parse_conditional_number(
         params,
         "shannon_attenuation_factor",
         DEFAULT_SHANNON_ATTENUATION_FACTOR,
-        used=(digital_link and mcs_selection == "auto") or cells_capacity_run,
+        used=digital_link and mcs_selection == "auto",
         valid=lambda value: 0 < value <= 1,
         error="shannon_attenuation_factor must be in (0, 1]",
         code="shannon_attenuation_factor_invalid",
-        json_number_only=cells_capacity_run,
     )
     overhead_percent = _parse_conditional_number(
         params,
         "overhead_percent",
         DEFAULT_OVERHEAD_PERCENT,
-        used=digital_link or cells_capacity_run,
+        used=digital_link,
         valid=lambda value: 0 <= value < 50,
         error="overhead_percent must be in [0, 50)",
         code="overhead_percent_invalid",
-        json_number_only=cells_capacity_run,
     )
     modulation = _parse_modulation(params)
     code_rate = _parse_code_rate(params)
@@ -1275,6 +1287,8 @@ def _parse_rf_params(
         "max_steer_deg": max_steer_deg,
         "targets": targets,
         "cells": cells,
+        "_raw_targets_count": _raw_ground_list_count(params, "targets"),
+        "_raw_cells_count": _raw_ground_list_count(params, "cells"),
         "_cell_source_indices": cell_source_indices,
         "cell_lattice": cell_lattice,
         "beam_hopping": beam_hopping,
@@ -1377,12 +1391,6 @@ def parse_rf_params(
             earth_fixed_errors = parsed.pop("_earth_fixed_errors", [])
             b1_error_entries = parsed.pop("_b1_error_entries", [])
             all_errors = list(dict.fromkeys(parser_errors + earth_fixed_errors))
-            if (
-                parsed.get("beam_mode") == "multiple"
-                and "tx_power_dbw_invalid" in all_errors
-            ):
-                all_errors = ["tx_power_dbw_invalid"]
-                b1_error_entries = []
             # Keep the Earth-Fixed parser's established public key while also
             # exposing the clearer name used by the Automatic MCS route.
             parsed["rf_param_errors"] = all_errors

@@ -33,8 +33,10 @@ def earth_fixed_list_kind(rf_params: dict | None) -> str | None:
     rf = rf_params or {}
     if rf.get("pointing_mode") != "earth_fixed":
         return None
-    has_targets = isinstance(rf.get("targets"), list) and bool(rf.get("targets"))
-    has_cells = isinstance(rf.get("cells"), list) and bool(rf.get("cells"))
+    targets = rf.get("targets")
+    cells = rf.get("cells")
+    has_targets = bool(max(rf.get("_raw_targets_count", 0), len(targets) if isinstance(targets, list) else 0))
+    has_cells = bool(max(rf.get("_raw_cells_count", 0), len(cells) if isinstance(cells, list) else 0))
     if has_targets and has_cells:
         return "both"
     if has_targets:
@@ -164,7 +166,9 @@ _VALIDATION_MESSAGES = {
         "cells",
         "cell <n>: expected an object with lat and lon (got <type>). Give each cell as an object.",
     ),
-    "cell_label_invalid": ("cells", "Each cell label must be text."),
+    "cell_label_invalid": (
+        "cells", "cell <n>: label must be text (got <type>). Set label to a text."
+    ),
     "cell_label_duplicate": (
         "cells",
         "cells: duplicate label <label>, and each cell needs its own label. Give each cell a different label.",
@@ -579,6 +583,24 @@ EARTH_FIXED_VALIDATION_REGISTRY["conflicting_coverage_assignment_chunk"]["catego
 )
 EARTH_FIXED_VALIDATION_REGISTRY["earth_fixed_footprint_unsupported"]["run_only"] = True
 EARTH_FIXED_VALIDATION_REGISTRY["earth_fixed_beam_pattern_mismatch"]["run_only"] = True
+# These rows describe a Run or CLI evaluation. Import and the shared Open/Save
+# gate retain malformed structure checks, but do not evaluate parked Cells or
+# editor-only lattice settings. The GUI Load subset is enforced by the UI.
+for _run_only_code in (
+    "cell_label_duplicate", "cell_lat_out_of_range", "cell_lon_out_of_range",
+    "cells_too_many", "cell_freq_group_invalid", "cell_pol_invalid",
+    "cell_lattice_centre_lat_out_of_range", "cell_lattice_row_out_of_range",
+    "cell_lattice_too_many", "cell_lattice_input_invalid",
+    "cell_lattice_colours_invalid", "invalid_pointing_mode",
+    "pointing_mode_lattice_hold_unsupported", "cells_pointing_mode_missing",
+    "rx_pattern_invalid", "beam_hopping_invalid", "illumination_pattern_invalid",
+    "dwell_s_invalid", "earth_fixed_multiple_requires_cells",
+    "assignment_rule_cells_highest_elevation_only", "cells_required",
+    "earth_fixed_targets_required", "cells_point_analysis_unsupported",
+    "earth_fixed_analysis_mode_unsupported", "shannon_attenuation_factor_invalid",
+    "overhead_percent_invalid",
+):
+    EARTH_FIXED_VALIDATION_REGISTRY[_run_only_code]["run_only"] = True
 
 # The spec's table order for B1 rows. Codes without a row retain parser order
 # ahead of these; existing Part I producers keep their own ordered list.
@@ -606,7 +628,10 @@ _B1_TABLE_ORDER = {
     "cell_lattice_colours_invalid": 5969,
     "cell_lat_out_of_range": 5951,
     "cell_lon_out_of_range": 5951,
-    "cell_label_duplicate": 5952,
+    "cell_label_duplicate": 5891,
+    "cell_label_invalid": 5891,
+    "tx_power_dbw_invalid": 5901,
+    "max_steer_deg_invalid": 5907,
     "cell_freq_group_invalid": 5967,
     "cell_pol_invalid": 5967,
     "cell_pol_b_requires_dual_pol": 5967,
@@ -618,6 +643,8 @@ _B1_TABLE_ORDER = {
     "beam_hopping_invalid": 5979,
     "illumination_pattern_invalid": 5981,
     "dwell_s_invalid": 5985,
+    "shannon_attenuation_factor_invalid": 6002,
+    "overhead_percent_invalid": 6002,
 }
 EARTH_FIXED_VALIDATION_MESSAGES = {
     code: meta["message"] for code, meta in EARTH_FIXED_VALIDATION_REGISTRY.items()
@@ -762,18 +789,27 @@ def validation_entries_for_codes(rf_params: dict, codes: list[str]) -> list[dict
         for context in contexts:
             if code == "earth_fixed_targets_and_cells" and not context:
                 context = {
-                    "targets": len(rf_params.get("targets") or []),
-                    "cells": len(rf_params.get("cells") or []),
+                    "targets": rf_params.get("_raw_targets_count", len(rf_params.get("targets") or [])),
+                    "cells": rf_params.get("_raw_cells_count", len(rf_params.get("cells") or [])),
                 }
             elif code == "earth_fixed_multiple_requires_cells" and not context:
-                context = {"targets": len(rf_params.get("targets") or [])}
+                context = {"targets": rf_params.get("_raw_targets_count", len(rf_params.get("targets") or []))}
             elif code == "cells_required" and not context:
                 context = {"mode": "Coverage"}
+            if code == "cells_require_earth_fixed":
+                context = {
+                    **context,
+                    "count": rf_params.get("_raw_cells_count", len(rf_params.get("cells") or [])),
+                    "mode": rf_params.get("pointing_mode", "nadir"),
+                }
             detail = validation_error_detail(code, context)
             occurrence = context.get("occurrence")
             if occurrence:
                 detail["occurrence"] = occurrence
-            ordered.append((_B1_TABLE_ORDER.get(code, 0), ordinal, detail))
+            row_order = _B1_TABLE_ORDER.get(code, 0)
+            if code == "tx_power_dbw_invalid" and rf_params.get("beam_mode") != "multiple":
+                row_order = 0  # Single keeps the pre-B1 refusal order.
+            ordered.append((row_order, ordinal, detail))
             ordinal += 1
     ordered.sort(key=lambda item: (item[0], item[1]))
     seen: set[tuple] = set()
@@ -945,7 +981,6 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
         and 1 <= n_f <= 8
         and int(n_f) == n_f
     )
-    dual_pol = rf_params.get("dual_pol") is True
 
     source_indices = rf_params.get("_cell_source_indices", [])
     for position, cell in enumerate(cells, start=1):
@@ -1016,7 +1051,7 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
                     "value": pol,
                 }
             )
-        elif pol == "B" and not dual_pol:
+        elif pol == "B" and rf_params.get("dual_pol") in (None, False):
             entries.append(
                 {
                     "code": "cell_pol_b_requires_dual_pol",
@@ -1043,11 +1078,6 @@ def validate_earth_fixed_request(
     """Return stable request errors for the Section 1 contract."""
     errors = list(rf_params.get("rf_param_errors", []))
     cell_codes = [entry["code"] for entry in validate_b1_cell_entries(rf_params)]
-    if (
-        rf_params.get("beam_mode") == "multiple"
-        and "tx_power_dbw_invalid" in errors
-    ):
-        return ["tx_power_dbw_invalid"]
     pointing_error = rf_params.get("_pointing_mode_error")
     if pointing_error is None:
         _, resolved_mode, pointing_error = resolve_pointing_mode(rf_params)
@@ -1060,8 +1090,8 @@ def validate_earth_fixed_request(
         if (
             not pointing_error
             and "cells_pointing_mode_missing" not in errors
-            and isinstance(rf_params.get("cells"), list)
-            and rf_params.get("cells")
+            and max(rf_params.get("_raw_cells_count", 0),
+                    len(rf_params.get("cells") or []) if isinstance(rf_params.get("cells"), list) else 0)
         ):
             errors.append("cells_require_earth_fixed")
         errors.extend(cell_codes)
@@ -1084,16 +1114,18 @@ def validate_earth_fixed_request(
         errors.append("earth_fixed_multiple_requires_cells")
     errors.extend(entry["code"] for entry in validate_b1_beam_entries(rf_params))
     if analysis_mode in {"footprint", "multibeam"}:
+        # Import does not apply the Footprint Run row. A both-lists file must
+        # therefore keep its independent list refusal at this boundary.
+        hidden_list_codes = {
+            "earth_fixed_targets_required", "cells_required",
+            "rx_pattern_s465_unsupported",
+        }
+        if entry_point != "ui_import":
+            hidden_list_codes.add("earth_fixed_targets_and_cells")
         errors = [
             code
             for code in errors
-            if code
-            not in {
-                "earth_fixed_targets_and_cells",
-                "earth_fixed_targets_required",
-                "cells_required",
-                "rx_pattern_s465_unsupported",
-            }
+            if code not in hidden_list_codes
         ]
         errors.append("earth_fixed_footprint_unsupported")
         if rf_params.get("rx_pattern") == "s465":
@@ -1114,7 +1146,7 @@ def validate_earth_fixed_request(
     if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
         errors.append("cells_point_analysis_unsupported")
     has_malformed_cells = any(code in _MALFORMED_CELL_CODES for code in errors)
-    if analysis_mode == "coverage" or has_malformed_cells:
+    if (analysis_mode == "coverage" and list_kind != "targets") or has_malformed_cells:
         # The parser retains its legacy empty-target code for compatibility;
         # the Coverage boundary renders the one Cells empty-set row instead.
         errors = [

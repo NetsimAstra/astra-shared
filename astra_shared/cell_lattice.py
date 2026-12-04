@@ -130,6 +130,11 @@ def validate_cell_lattice_inputs(
 
     rows_valid = valid_dimension(raw_rows)
     columns_valid = valid_dimension(raw_columns)
+    # Independent derived rows still run when a dimension exceeds its own cap.
+    # They only need whole, positive, finite operands.
+    rows_computable = _is_finite_number(raw_rows) and raw_rows >= 1 and int(raw_rows) == raw_rows
+    columns_computable = _is_finite_number(raw_columns) and raw_columns >= 1 and int(raw_columns) == raw_columns
+    diameter_computable = _is_finite_number(raw_diameter) and raw_diameter > 0
 
     if lat_valid and abs(float(raw_lat)) > 80:
         centre.append(entry("cell_lattice_centre_lat_out_of_range", "centre_lat", raw_lat))
@@ -144,19 +149,20 @@ def validate_cell_lattice_inputs(
     if not columns_valid:
         invalid.append(entry("cell_lattice_input_invalid", "columns", raw_columns, range="a whole number from 1 to 1000"))
 
-    if rows_valid and columns_valid and raw_rows * raw_columns > MAX_CELLS:
+    cell_count = int(raw_rows) * int(raw_columns) if rows_computable and columns_computable else None
+    if cell_count is not None and cell_count > MAX_CELLS:
         count.append(
             entry(
                 "cell_lattice_too_many",
                 "rows_columns",
-                raw_rows * raw_columns,
+                cell_count,
                 rows=raw_rows,
                 columns=raw_columns,
-                count=raw_rows * raw_columns,
+                count=cell_count,
             )
         )
 
-    if lat_valid and diameter_valid and rows_valid:
+    if lat_valid and diameter_computable and rows_computable:
         lat0 = math.radians(float(raw_lat))
         curvature = 1.0 - WGS84_ECCENTRICITY_SQUARED * math.sin(lat0) ** 2
         radius_m = WGS84_SEMI_MAJOR_M * (1.0 - WGS84_ECCENTRICITY_SQUARED) / (curvature ** 1.5)
@@ -171,10 +177,11 @@ def validate_cell_lattice_inputs(
         colours_valid = valid_dimension(raw_colours) and raw_colours <= 4
         n_f = 3 if n_f is None else n_f
         nf_valid = valid_dimension(n_f) and n_f <= 8
-        accepted = colours_valid and nf_valid and raw_colours in {1, 3, 4} and (
+        accepted_shape = colours_valid and raw_colours in {1, 3, 4}
+        pair_valid = (
             raw_colours <= n_f or (raw_colours == 4 and n_f == 2 and dual_pol is True)
-        )
-        if not accepted:
+        ) if accepted_shape and nf_valid and isinstance(dual_pol, bool) else True
+        if not accepted_shape or (nf_valid and isinstance(dual_pol, bool) and not pair_valid):
             colours_errors.append(entry("cell_lattice_colours_invalid", "colours", raw_colours, n_f=n_f))
 
     return centre + outer + count + invalid + colours_errors

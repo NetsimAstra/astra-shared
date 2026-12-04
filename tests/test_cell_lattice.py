@@ -74,6 +74,7 @@ def test_three_colour_pattern_and_c100_label():
     assert cells[-1]["label"] == "C100"
     assert [c["freq_group"] for c in cells[:10]] == [1, 2, 3, 1, 2, 3, 1, 2, 3, 1]
     assert [c["freq_group"] for c in cells[10:14]] == [3, 1, 2, 3]
+    assert [c["freq_group"] for c in cells[20:24]] == [1, 2, 3, 1]
 
 
 def test_exact_cell_cap_and_label_after_c99():
@@ -81,6 +82,11 @@ def test_exact_cell_cap_and_label_after_c99():
     assert len(cells) == 1000
     assert cells[99]["label"] == "C100"
     assert cells[-1]["label"] == "C1000"
+    assert [(cell["freq_group"], cell["pol"]) for cell in
+            generate(rows=2, columns=4, n_f=2, dual_pol=True)[:8]] == [
+                (1, "A"), (2, "A"), (1, "A"), (2, "A"),
+                (1, "B"), (2, "B"), (1, "B"), (2, "B"),
+            ]
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ import pytest
 
 from astra_shared.param_parsing import RfParamParseError, parse_rf_params
 from astra_shared.earth_fixed_validation import (
+    EARTH_FIXED_VALIDATION_REGISTRY,
     request_validation_error_envelope,
     validate_b1_cell_entries,
     validate_earth_fixed_request,
@@ -49,7 +50,68 @@ def test_cell_defaults_and_null_values():
         {"label": "Cell-1", "lat": 1, "lon": 2, "freq_group": 1, "pol": "A"}
     ]
     assert parse({"cells": None})["cells"] == []
+    assert parse({"cells_json": "null"})["cells"] == []
+    assert parse({"cells": None, "cells_json": "null"})["cells"] == []
+    assert "cells_not_list" not in errors({"cells_json": "null"})
     assert rf["cell_lattice"] is None
+
+
+def test_non_text_label_keeps_independent_coordinate_entry():
+    parsed = parse({"cells": [{"label": 5, "lat": "x", "lon": 20}]}, collect_errors=True)
+    entries = validation_entries_for_codes(parsed, parsed["rf_param_errors"])
+    assert [entry["code"] for entry in entries if entry["code"] in {
+        "cell_label_invalid", "cell_coordinate_invalid"
+    }] == ["cell_label_invalid", "cell_coordinate_invalid"]
+    assert "cell 1" in entries[0]["message"]
+    assert "number" in entries[0]["message"]
+
+
+def test_bad_dual_pol_skips_dependent_cell_sense_entry():
+    parsed = parse({"beam_mode": "multiple", "dual_pol": "true",
+                    "cells": [{**CELL, "pol": "B"}]}, collect_errors=True)
+    assert "cell_pol_b_requires_dual_pol" not in [
+        entry["code"] for entry in validate_b1_cell_entries(parsed)
+    ]
+
+
+def test_bad_reuse_factor_skips_dependent_lattice_pair_entry():
+    lattice = {"centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 90,
+               "rows": 1, "columns": 1, "colours": 3}
+    for n_f in (9, "wrong"):
+        parsed = parse({"beam_mode": "multiple", "freq_reuse_factor": n_f,
+                        "cell_lattice": lattice}, collect_errors=True,
+                       check_cell_lattice=True)
+        assert "cell_lattice_colours_invalid" not in parsed["rf_param_errors"]
+
+
+def test_repeated_label_has_one_entry_per_label_not_per_repeat():
+    cells = [{"label": label, "lat": 0, "lon": 0} for label in ("X", "X", "X", "Y", "Y")]
+    parsed = parse({"cells": cells}, collect_errors=True)
+    entries = [entry for entry in validate_b1_cell_entries(parsed)
+               if entry["code"] == "cell_label_duplicate"]
+    assert [entry["label"] for entry in entries] == ["X", "Y"]
+
+
+def test_list_participation_and_counts_use_sent_rows_before_filtering():
+    parsed = parse({"pointing_mode": "earth_fixed", "targets": [
+        {"label": "T", "target_lat": 0, "target_lon": 0}],
+        "cells": [False]}, collect_errors=True)
+    codes = validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    assert "earth_fixed_targets_and_cells" in codes
+    assert "cells_required" not in codes
+    rendered = validation_entries_for_codes(parsed, codes)
+    both = next(item for item in rendered if item["code"] == "earth_fixed_targets_and_cells")
+    assert "1 targets and 1 cells" in both["message"]
+
+
+def test_oversized_earth_moving_list_keeps_mode_entry_and_raw_count():
+    parsed = parse({"pointing_mode": "earth_moving",
+                    "cells": [{"lat": 0, "lon": 0}] * 1001}, collect_errors=True)
+    codes = validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    assert "cells_require_earth_fixed" in codes
+    entry = next(item for item in validation_entries_for_codes(parsed, codes)
+                 if item["code"] == "cells_require_earth_fixed")
+    assert "got 1001 cells" in entry["message"]
 
 
 def test_cells_json_decodes_and_agrees_with_native_cells():
@@ -166,7 +228,7 @@ def test_lattice_fields_are_validated_in_order_without_silent_normalization():
     ]
 
 
-def test_lattice_dimension_limit_precedes_per_field_input_errors():
+def test_lattice_dimension_limit_keeps_independent_product_and_pole_errors():
     parsed = parse(
         {
             "beam_mode": "single",
@@ -175,14 +237,18 @@ def test_lattice_dimension_limit_precedes_per_field_input_errors():
                 "centre_lon": 0,
                 "cell_diameter_km": 90,
                 "rows": 1001,
-                "columns": 1,
+                "columns": 2,
                 "colours": 1,
             },
         },
         collect_errors=True,
         check_cell_lattice=True,
     )
-    assert parsed["rf_param_errors"] == ["cell_lattice_input_invalid"]
+    assert parsed["rf_param_errors"] == [
+        "cell_lattice_row_out_of_range",
+        "cell_lattice_too_many",
+        "cell_lattice_input_invalid",
+    ]
 
 
 def test_lattice_huge_integer_dimensions_never_iterate_or_raise():
@@ -202,6 +268,18 @@ def test_lattice_huge_integer_dimensions_never_iterate_or_raise():
         check_cell_lattice=True,
     )
     assert parsed["rf_param_errors"] == ["cell_lattice_input_invalid"]
+
+
+def test_lattice_product_uses_integer_count_when_float_product_overflows():
+    lattice = {
+        "centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 1,
+        "rows": 1e308, "columns": 10, "colours": 1,
+    }
+    parsed = parse({"cell_lattice": lattice}, collect_errors=True, check_cell_lattice=True)
+    count = next(entry for entry in parsed["rf_param_error_entries"]
+                 if entry["code"] == "cell_lattice_too_many")
+    assert isinstance(count["count"], int)
+    assert count["count"] == int(lattice["rows"]) * 10
 
 
 @pytest.mark.parametrize(
@@ -399,7 +477,7 @@ def test_coverage_empty_set_is_one_entry_and_malformed_list_hides_it():
         assert "earth_fixed_targets_required" not in codes
 
 
-def test_multiple_nonfinite_tx_refuses_alone_before_other_rows():
+def test_multiple_nonfinite_tx_keeps_independent_entries():
     base = {
         "pointing_mode": "earth_fixed", "beam_mode": "multiple",
         "cells": [{**CELL, "lat": 95}],
@@ -407,9 +485,10 @@ def test_multiple_nonfinite_tx_refuses_alone_before_other_rows():
         "max_steer_deg": "abc",
     }
     parsed = parse(base, collect_errors=True)
-    assert validate_earth_fixed_request(parsed, analysis_mode="coverage") == [
-        "tx_power_dbw_invalid"
-    ]
+    codes = validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    assert "tx_power_dbw_invalid" in codes
+    assert "max_steer_deg_invalid" in codes
+    assert "cell_lat_out_of_range" in codes
     single = parse({**base, "beam_mode": "single"}, collect_errors=True)
     assert "max_steer_deg_invalid" in validate_earth_fixed_request(
         single, analysis_mode="coverage"
@@ -425,13 +504,22 @@ def test_multiple_nonfinite_tx_refuses_alone_before_other_rows():
         ("overhead_percent", "12", "overhead_percent_invalid"),
     ],
 )
-def test_cells_check_hidden_capacity_values_even_with_link_off(field, value, code):
+def test_cells_hidden_capacity_values_follow_main_when_link_off(field, value, code):
     parsed = parse(
         {"rf_schema_version": 2, "pointing_mode": "earth_fixed", "cells": [CELL],
          "digital_link": False, "mcs_selection": "fixed", field: value},
         collect_errors=True,
     )
-    assert code in parsed["rf_param_errors"]
+    assert code not in parsed["rf_param_errors"]
+
+
+@pytest.mark.parametrize("value", [None, "", "null"])
+def test_cells_alpha_empty_spellings_use_main_default(value):
+    parsed = parse({"rf_schema_version": 2, "pointing_mode": "earth_fixed",
+                    "cells": [CELL], "digital_link": True,
+                    "mcs_selection": "auto", "shannon_attenuation_factor": value},
+                   collect_errors=True)
+    assert "shannon_attenuation_factor_invalid" not in parsed["rf_param_errors"]
 
 
 def test_error_messages_substitute_once_and_make_valid_json():
@@ -576,3 +664,52 @@ def test_non_collect_mode_raises_the_same_typed_code():
     with pytest.raises(RfParamParseError) as caught:
         parse({"dwell_s": "0.002"})
     assert caught.value.codes == ["dwell_s_invalid"]
+
+
+def test_import_classifies_parked_cell_rows_without_hiding_malformed_structure():
+    run_only = (
+        "cell_lat_out_of_range", "cell_label_duplicate", "cells_too_many",
+        "dwell_s_invalid", "cell_lattice_input_invalid", "cells_required",
+        "earth_fixed_targets_required", "shannon_attenuation_factor_invalid",
+        "overhead_percent_invalid",
+    )
+    import_rows = (
+        "earth_fixed_targets_and_cells", "cells_require_earth_fixed",
+        "cell_not_object", "cell_coordinate_invalid", "cell_label_invalid",
+        "cell_pol_b_requires_dual_pol", "earth_fixed_phased_array_unsupported",
+    )
+    assert all(EARTH_FIXED_VALIDATION_REGISTRY[code].get("run_only") for code in run_only)
+    assert all(not EARTH_FIXED_VALIDATION_REGISTRY[code].get("run_only") for code in import_rows)
+
+
+def test_cell_cap_does_not_hide_independent_malformed_row():
+    rows = [dict(CELL, label=f"C{index}") for index in range(1, 1002)]
+    rows[4] = None
+    parsed = parse({"pointing_mode": "earth_fixed", "cells": rows}, collect_errors=True)
+    entries = validation_entries_for_codes(
+        parsed, validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    )
+    assert any(entry["code"] == "cells_too_many" for entry in entries)
+    assert any(entry["code"] == "cell_not_object" and entry["occurrence"]["cell_index"] == 5
+               for entry in entries)
+
+
+def test_earth_moving_oversized_raw_cells_keeps_mode_entry_and_count():
+    rows = [dict(CELL, label=f"C{index}") for index in range(1, 1002)]
+    parsed = parse({"pointing_mode": "earth_moving", "cells": rows}, collect_errors=True)
+    entries = validation_entries_for_codes(
+        parsed, validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    )
+    mode = next(entry for entry in entries if entry["code"] == "cells_require_earth_fixed")
+    assert "1001 cells" in mode["message"]
+    assert any(entry["code"] == "cells_too_many" for entry in entries)
+
+
+def test_malformed_target_still_counts_as_targets_not_empty_set():
+    parsed = parse({"pointing_mode": "earth_fixed", "beam_mode": "single",
+                    "targets": [{"label": "T1", "target_lat": "x", "target_lon": 0}]},
+                   collect_errors=True)
+    codes = validate_earth_fixed_request(parsed, analysis_mode="coverage")
+    assert "target_lat_invalid" in codes
+    assert "earth_fixed_targets_required" in codes
+    assert "cells_required" not in codes
