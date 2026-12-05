@@ -4,6 +4,8 @@ import json
 import logging
 import math
 
+from .cell_lattice import validate_cell_lattice_inputs
+from .earth_fixed_validation import resolve_pointing_mode
 from .clutter_config import normalize_clutter_rf
 from .custom_antenna_schema import normalize_custom_antenna
 from .defaults import (
@@ -378,8 +380,13 @@ def _parse_conditional_number(
     valid,
     error: str,
     code: str,
+    json_number_only: bool = False,
 ) -> float:
     raw = params.get(key, default)
+    if json_number_only and key in params and (
+        isinstance(raw, bool) or not isinstance(raw, (int, float))
+    ):
+        raise RfKeyError(error, key=key, code=code)
     if raw in (None, "", "null"):
         raw = default
     if isinstance(raw, bool):
@@ -621,6 +628,257 @@ def _parse_min_elevation_deg(params: dict, default: float) -> tuple[float, str |
 # decision D8). One rule for the GUI, the engines and the CLI batch tool; the
 # UI form and its run-list upload use the same number.
 MAX_EARTH_FIXED_TARGETS = 1_000
+MAX_EARTH_FIXED_CELLS = 1_000
+
+
+def _strict_json_equal(left, right) -> bool:
+    """JSON equality that keeps booleans distinct from numbers."""
+    if (
+        isinstance(left, (int, float))
+        and not isinstance(left, bool)
+        and isinstance(right, (int, float))
+        and not isinstance(right, bool)
+    ):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _strict_json_equal(left[key], right[key]) for key in left
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _strict_json_equal(a, b) for a, b in zip(left, right)
+        )
+    return left == right
+
+
+def _finite_json_number(value) -> float | int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return value if math.isfinite(float(value)) else None
+    except OverflowError:
+        return None
+
+
+def _raw_ground_list_nonempty(params: dict, key: str) -> bool:
+    """Check source presence before malformed rows can disappear in normalization."""
+    values = [params.get(key)]
+    encoded = params.get(f"{key}_json")
+    if encoded not in (None, ""):
+        try:
+            values.append(json.loads(encoded) if isinstance(encoded, str) else encoded)
+        except (TypeError, ValueError):
+            pass
+    return any(isinstance(value, list) and bool(value) for value in values)
+
+
+def _raw_ground_list_count(params: dict, key: str) -> int:
+    """Count sent rows before invalid members are removed by normalization."""
+    values = [params.get(key)]
+    encoded = params.get(f"{key}_json")
+    if encoded not in (None, ""):
+        try:
+            values.append(json.loads(encoded) if isinstance(encoded, str) else encoded)
+        except (TypeError, ValueError):
+            pass
+    return max((len(value) for value in values if isinstance(value, list)), default=0)
+
+
+def _cell_error_entry(
+    code: str,
+    *,
+    cell_index: int | None = None,
+    key: str | None = None,
+    value: object = None,
+    **context,
+) -> dict:
+    occurrence = {}
+    if cell_index is not None:
+        occurrence["cell_index"] = cell_index
+    if key is not None:
+        occurrence["key"] = key
+    return {"code": code, "occurrence": occurrence, "value": value, **context}
+
+
+def _canonicalize_cells(
+    params: dict, errors: list[str], error_entries: list[dict]
+) -> tuple[list[dict], bool, list[int]]:
+    """Decode cells without raising, returning rows and raw non-empty presence."""
+    sources = []
+    if "cells_json" in params and params.get("cells_json") not in (None, ""):
+        try:
+            decoded = params["cells_json"]
+            decoded = json.loads(decoded) if isinstance(decoded, str) else decoded
+            sources.append([] if decoded is None else decoded)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            errors.append("invalid_cells_json")
+    if "cells" in params:
+        # JSON null is the empty cell list.
+        sources.append([] if params.get("cells") is None else params.get("cells"))
+
+    if len(sources) == 2 and not _strict_json_equal(sources[0], sources[1]):
+        errors.append("conflicting_cells_sources")
+
+    canonical_sources: list[tuple[list[dict], list[int]]] = []
+    raw_nonempty = any(isinstance(source, list) and bool(source) for source in sources)
+    # Raw equality has already been checked. Validate the selected source once
+    # so supplying the same list twice cannot duplicate its occurrences.
+    for source in sources[:1]:
+        if not isinstance(source, list):
+            errors.append("cells_not_list")
+            error_entries.append(_cell_error_entry("cells_not_list", value=source))
+            continue
+        if len(source) > MAX_EARTH_FIXED_CELLS:
+            errors.append("cells_too_many")
+            error_entries.append(_cell_error_entry("cells_too_many", value=len(source)))
+        canonical: list[dict] = []
+        source_indices: list[int] = []
+        labels: set[str] = set()
+        duplicated_labels: set[str] = set()
+        for index, row in enumerate(source, start=1):
+            if not isinstance(row, dict):
+                errors.append("cell_not_object")
+                error_entries.append(
+                    _cell_error_entry(
+                        "cell_not_object", cell_index=index, value=row
+                    )
+                )
+                continue
+            raw_label = row.get("label")
+            if raw_label is None or raw_label == "":
+                label = f"Cell-{index}"
+            elif isinstance(raw_label, str):
+                label = raw_label
+            else:
+                errors.append("cell_label_invalid")
+                error_entries.append(
+                    _cell_error_entry(
+                        "cell_label_invalid",
+                        cell_index=index,
+                        key="label",
+                        value=raw_label,
+                    )
+                )
+                # Keep checking this row's independent fields. A synthetic
+                # label is only for their messages, not duplicate detection.
+                label = f"Cell-{index}"
+            if isinstance(raw_label, (str, type(None))) and label in labels and label not in duplicated_labels:
+                errors.append("cell_label_duplicate")
+                error_entries.append(
+                    _cell_error_entry(
+                        "cell_label_duplicate",
+                        cell_index=index,
+                        key="label",
+                        value=label,
+                        label=label,
+                    )
+                )
+                duplicated_labels.add(label)
+            if isinstance(raw_label, (str, type(None))):
+                labels.add(label)
+
+            lat = _finite_json_number(row.get("lat"))
+            lon = _finite_json_number(row.get("lon"))
+            if lat is None:
+                errors.append("cell_coordinate_invalid")
+                error_entries.append(
+                    _cell_error_entry(
+                        "cell_coordinate_invalid",
+                        cell_index=index,
+                        key="lat",
+                        value=row.get("lat"),
+                        label=label,
+                        value_present="lat" in row,
+                    )
+                )
+            if lon is None:
+                errors.append("cell_coordinate_invalid")
+                error_entries.append(
+                    _cell_error_entry(
+                        "cell_coordinate_invalid",
+                        cell_index=index,
+                        key="lon",
+                        value=row.get("lon"),
+                        label=label,
+                        value_present="lon" in row,
+                    )
+                )
+            # Keep malformed rows for the independent colour and mode checks.
+            # Their coordinate errors remain in error_entries.
+            canonical.append(
+                {
+                    "label": label,
+                    "lat": lat,
+                    "lon": lon,
+                    "freq_group": row.get("freq_group", 1),
+                    "pol": row.get("pol", "A"),
+                }
+            )
+            source_indices.append(index)
+        canonical_sources.append((canonical, source_indices))
+
+    canonical, indices = canonical_sources[0] if canonical_sources else ([], [])
+    return canonical, raw_nonempty, indices
+
+
+def _parse_cell_lattice(
+    params: dict, errors: list[str], *, check_cell_lattice: bool
+) -> object:
+    if "cell_lattice" not in params or params.get("cell_lattice") is None:
+        return None
+    value = params.get("cell_lattice")
+    if not isinstance(value, dict):
+        if check_cell_lattice:
+            errors.append("cell_lattice_not_object")
+            return None
+        # The editor owns this metadata. Engine requests carry it unchanged,
+        # including stale values, and never validate it at this boundary.
+        return value
+    return dict(value)
+
+
+def _parse_dwell_s(params: dict, errors: list[str]) -> float:
+    if "dwell_s" not in params:
+        return 0.001
+    raw = params.get("dwell_s")
+    value = _finite_json_number(raw)
+    if value is None:
+        errors.append("dwell_s_invalid")
+        return 0.001
+    value_f = float(value)
+    if value_f <= 0.0 or value_f > 86_400.0:
+        errors.append("dwell_s_invalid")
+        return 0.001
+    return value_f
+
+
+def _default_beam_hopping(
+    params: dict, active_beam_count: int | None = None
+) -> str:
+    beam_mode = str(params.get("beam_mode", "single")).strip().lower()
+    if beam_mode != "multiple":
+        return "off"
+    active_count = active_beam_count
+    if not isinstance(active_count, int) or isinstance(active_count, bool):
+        beams = params.get("beams")
+        active_count = len(beams) if isinstance(beams, list) else 0
+    return "pre_scheduled" if active_count > 1 else "off"
+
+
+def _parse_b1_choice(
+    params: dict,
+    key: str,
+    default: str,
+    accepted: set[str],
+    errors: list[str],
+) -> str:
+    value = params.get(key, default)
+    if not isinstance(value, str) or value not in accepted:
+        errors.append(f"{key}_invalid")
+        return default
+    return value
 
 
 def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
@@ -731,6 +989,8 @@ def _parse_rf_params(
     *,
     path_default_min_elevation_deg: float = 5.0,
     attach_earth_fixed_errors: bool = False,
+    active_beam_count: int | None = None,
+    check_cell_lattice: bool = False,
 ) -> dict:
     """Parse RF parameters from any source into a canonical dict.
 
@@ -738,9 +998,10 @@ def _parse_rf_params(
     Callers use the subset they need � unused keys are harmless.
     """
     params, _conversion = convert_rf_block(params)
-    pointing_mode, pointing_error = _normalize_pointing_mode(
-        params.get("pointing_mode")
+    stored_pointing_mode, effective_pointing_mode, pointing_error = (
+        resolve_pointing_mode(params)
     )
+    pointing_mode = effective_pointing_mode or "nadir"
     _reject_nonfinite_rf_inputs(
         params,
         defer_keys=(
@@ -798,12 +1059,65 @@ def _parse_rf_params(
     )
 
     earth_fixed_errors: list[str] = []
+    b1_errors: list[str] = []
+    b1_error_entries: list[dict] = []
+    cells, raw_cells_nonempty, cell_source_indices = _canonicalize_cells(
+        params, b1_errors, b1_error_entries
+    )
+    cell_lattice = _parse_cell_lattice(
+        params, b1_errors, check_cell_lattice=check_cell_lattice
+    )
+    if check_cell_lattice and isinstance(cell_lattice, dict):
+        lattice_entries = validate_cell_lattice_inputs(
+            cell_lattice,
+            n_f=params.get("freq_reuse_factor", 3),
+            dual_pol=params.get("dual_pol", False),
+            single_card=str(params.get("beam_mode", "single")).lower() != "multiple",
+        )
+        b1_error_entries.extend(lattice_entries)
+        b1_errors.extend(entry["code"] for entry in lattice_entries)
+    dwell_s = _parse_dwell_s(params, b1_errors)
+    if "dwell_s_invalid" in b1_errors:
+        b1_error_entries.append(
+            _cell_error_entry("dwell_s_invalid", key="dwell_s", value=params.get("dwell_s"))
+        )
+    beam_hopping = _parse_b1_choice(
+        params,
+        "beam_hopping",
+        _default_beam_hopping(params, active_beam_count),
+        {"off", "pre_scheduled"},
+        b1_errors,
+    )
+    illumination_pattern = _parse_b1_choice(
+        params,
+        "illumination_pattern",
+        "interleaved",
+        {"interleaved", "consecutive"},
+        b1_errors,
+    )
+    rx_pattern = _parse_b1_choice(
+        params,
+        "rx_pattern",
+        "isotropic",
+        {"isotropic", "s465"},
+        b1_errors,
+    )
+    for key in ("beam_hopping", "illumination_pattern", "rx_pattern"):
+        if f"{key}_invalid" in b1_errors:
+            b1_error_entries.append(
+                _cell_error_entry(f"{key}_invalid", key=key, value=params.get(key))
+            )
     if pointing_error:
         earth_fixed_errors.append(pointing_error)
+        b1_error_entries.append(
+            _cell_error_entry(
+                pointing_error, key="pointing_mode", value=stored_pointing_mode
+            )
+        )
     assignment_rule, assignment_error = _normalize_assignment_rule(
         params.get("assignment_rule")
     )
-    if assignment_error:
+    if assignment_error and not raw_cells_nonempty:
         earth_fixed_errors.append(assignment_error)
     max_steer_deg, max_steer_error = _parse_bounded_float(
         params, "max_steer_deg", 60.0, 0.0, 90.0, "max_steer_deg"
@@ -830,7 +1144,29 @@ def _parse_rf_params(
     if "debug_target_reachability" in params:
         earth_fixed_errors.append("debug_target_reachability_not_public")
     targets = _canonicalize_targets(params, earth_fixed_errors)
-    if pointing_mode == "earth_fixed" and not targets:
+    raw_targets_nonempty = _raw_ground_list_nonempty(params, "targets")
+    if pointing_mode == "earth_fixed" and raw_targets_nonempty and raw_cells_nonempty:
+        b1_errors.append("earth_fixed_targets_and_cells")
+    raw_assignment_rule = params.get("assignment_rule", "highest_elevation")
+    if (
+        raw_cells_nonempty
+        and not raw_targets_nonempty
+        and raw_assignment_rule != "highest_elevation"
+    ):
+        b1_errors.append("assignment_rule_cells_highest_elevation_only")
+        b1_error_entries.append(
+            _cell_error_entry(
+                "assignment_rule_cells_highest_elevation_only",
+                key="assignment_rule",
+                value=raw_assignment_rule,
+            )
+        )
+    if raw_cells_nonempty and "pointing_mode" not in params:
+        b1_errors.append("cells_pointing_mode_missing")
+        b1_error_entries.append(
+            _cell_error_entry("cells_pointing_mode_missing", key="pointing_mode")
+        )
+    if pointing_mode == "earth_fixed" and not targets and not raw_cells_nonempty:
         earth_fixed_errors.append("earth_fixed_targets_required")
     if pointing_mode == "earth_fixed" and antenna_model == "phased_array":
         earth_fixed_errors.append("earth_fixed_phased_array_unsupported")
@@ -942,19 +1278,38 @@ def _parse_rf_params(
         "min_el_deg": min_elevation_deg,
         "min_elevation_deg": min_elevation_deg,
         "pointing_mode": pointing_mode,
+        "_pointing_mode_error": pointing_error,
+        "beam_mode": params.get("beam_mode"),
+        "beams": params.get("beams"),
+        "freq_reuse_factor": params.get("freq_reuse_factor"),
+        "dual_pol": params.get("dual_pol"),
+        "_raw_dual_pol_present": "dual_pol" in params,
         "assignment_rule": assignment_rule,
         "max_steer_deg": max_steer_deg,
         "targets": targets,
+        "cells": cells,
+        "_raw_targets_count": _raw_ground_list_count(params, "targets"),
+        "_raw_cells_count": _raw_ground_list_count(params, "cells"),
+        "_cell_source_indices": cell_source_indices,
+        "cell_lattice": cell_lattice,
+        "beam_hopping": beam_hopping,
+        "illumination_pattern": illumination_pattern,
+        "dwell_s": dwell_s,
+        "rx_pattern": rx_pattern,
     }
-    if earth_fixed_errors:
+    all_structured_errors = list(dict.fromkeys(b1_errors + earth_fixed_errors))
+    if all_structured_errors:
         if attach_earth_fixed_errors:
             # Collect mode (R8-S1): report the Earth-Fixed codes but keep the
             # parsed pointing mode and the valid target rows, as main did, so
             # callers such as the scalar point fallback still see earth_fixed.
-            parsed["_earth_fixed_errors"] = list(dict.fromkeys(earth_fixed_errors))
+            parsed["_earth_fixed_errors"] = all_structured_errors
+            parsed["_b1_error_entries"] = b1_error_entries
             return parsed
         raise RfParamParseError(
-            "Invalid RF request parameters", codes=earth_fixed_errors
+            "Invalid RF request parameters",
+            codes=all_structured_errors,
+            entries=b1_error_entries,
         )
     return parsed
 
@@ -981,6 +1336,8 @@ def parse_rf_params(
     *,
     path_default_min_elevation_deg: float = 5.0,
     collect_errors: bool = False,
+    active_beam_count: int | None = None,
+    check_cell_lattice: bool = False,
 ) -> dict:
     """Parse RF parameters and optionally collect key-specific parser errors.
 
@@ -990,7 +1347,10 @@ def parse_rf_params(
     """
     if not collect_errors:
         return _parse_rf_params(
-            params, path_default_min_elevation_deg=path_default_min_elevation_deg
+            params,
+            path_default_min_elevation_deg=path_default_min_elevation_deg,
+            active_beam_count=active_beam_count,
+            check_cell_lattice=check_cell_lattice,
         )
 
     working = dict(params)
@@ -1001,6 +1361,8 @@ def parse_rf_params(
                 working,
                 path_default_min_elevation_deg=path_default_min_elevation_deg,
                 attach_earth_fixed_errors=True,
+                active_beam_count=active_beam_count,
+                check_cell_lattice=check_cell_lattice,
             )
         except RfKeyError as exc:
             parser_errors.extend(
@@ -1028,11 +1390,13 @@ def parse_rf_params(
             raise
         else:
             earth_fixed_errors = parsed.pop("_earth_fixed_errors", [])
+            b1_error_entries = parsed.pop("_b1_error_entries", [])
             all_errors = list(dict.fromkeys(parser_errors + earth_fixed_errors))
             # Keep the Earth-Fixed parser's established public key while also
             # exposing the clearer name used by the Automatic MCS route.
             parsed["rf_param_errors"] = all_errors
             parsed["parser_errors"] = all_errors
+            parsed["rf_param_error_entries"] = b1_error_entries
             return parsed
 
     if not parser_errors:
@@ -1045,7 +1409,10 @@ def parse_rf_params(
     fallback = _parse_rf_params(
         {"rf_schema_version": 2, "clutter_mode": "disabled"},
         path_default_min_elevation_deg=path_default_min_elevation_deg,
+        active_beam_count=active_beam_count,
+        check_cell_lattice=check_cell_lattice,
     )
     fallback["rf_param_errors"] = parser_errors
     fallback["parser_errors"] = parser_errors
+    fallback["rf_param_error_entries"] = []
     return fallback

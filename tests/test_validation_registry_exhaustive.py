@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from astra_shared import earth_fixed_validation, param_parsing
+from astra_shared import cell_lattice, earth_fixed_validation, param_parsing
 from astra_shared.earth_fixed_validation import (
     EARTH_FIXED_VALIDATION_REGISTRY,
     validate_earth_fixed_request,
@@ -22,9 +22,20 @@ _CLUTTER_OFF = {
 _V2_CLUTTER_OFF = {"rf_schema_version": 2, "clutter_mode": "disabled"}
 _TARGET = {"label": "T", "target_lat": 0.0, "target_lon": 0.0}
 _EARTH_FIXED = {**_CLUTTER_OFF, "pointing_mode": "earth_fixed", "targets": [_TARGET]}
+_LATTICE = {"centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 90,
+            "rows": 1, "columns": 1, "colours": 1}
 
 # Each fixture drives one parser failure branch.
 _PARSER_FIXTURES = [
+    {**_CLUTTER_OFF, "cell_lattice": "not an object"},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "centre_lat": 81}},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "rows": 30,
+                                      "cell_diameter_km": 1000}},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "rows": 40,
+                                      "columns": 26}},
+    {**_CLUTTER_OFF, "cell_lattice": {**_LATTICE, "rows": "x"}},
+    {**_CLUTTER_OFF, "beam_mode": "multiple", "freq_reuse_factor": 3,
+     "cell_lattice": {**_LATTICE, "colours": 2}},
     {**_CLUTTER_OFF, "modulation": "FOO"},
     {**_CLUTTER_OFF, "digital_link": True},
     {**_CLUTTER_OFF, "mcs_selection": "auto"},
@@ -98,10 +109,45 @@ _PARSER_FIXTURES = [
     },
     {**_CLUTTER_OFF, "pointing_mode": "earth_fixed", "targets": []},
     {**_EARTH_FIXED, "antenna_model": "phased_array"},
+    {**_CLUTTER_OFF, "cells": "not a list"},
+    {**_CLUTTER_OFF, "cells": ["not an object"]},
+    {**_CLUTTER_OFF, "cells": [{"label": 7, "lat": 0, "lon": 0}]},
+    {
+        **_CLUTTER_OFF,
+        "cells": [
+            {"label": "same", "lat": 0, "lon": 0},
+            {"label": "same", "lat": 1, "lon": 1},
+        ],
+    },
+    {**_CLUTTER_OFF, "cells": [{"lat": "bad", "lon": 0}]},
+    {**_CLUTTER_OFF, "cells": [{"lat": 0, "lon": 0}] * 1_001},
+    {**_CLUTTER_OFF, "cells_json": "not json"},
+    {
+        **_CLUTTER_OFF,
+        "cells": [{"lat": 0, "lon": 0}],
+        "cells_json": json.dumps([{"lat": 1, "lon": 1}]),
+    },
+    {**_CLUTTER_OFF, "cell_lattice": "not an object"},
+    {**_CLUTTER_OFF, "dwell_s": "0.002"},
 ]
 
 # Validator branches beyond the parser's own codes: (parsed-RF overrides, kwargs).
 _VALIDATOR_FIXTURES = [
+    (
+        {"beam_mode": "multiple", "beams": [
+            {"pattern": "A"}, {"pattern": "B"},
+        ]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {"beam_mode": "multiple", "beams": [{"freq_group": 1, "bandwidth_hz": 1e6}]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {"beam_mode": "multiple", "targets": [{"lat": 0, "lon": 0}], "cells": []},
+        {"analysis_mode": "coverage"},
+    ),
+    ({"rx_pattern": "s465"}, {"analysis_mode": "point"}),
     ({}, {"analysis_mode": "footprint"}),
     ({}, {"analysis_mode": "coverage", "entry_point": "ui_cli"}),
     (
@@ -116,17 +162,45 @@ _VALIDATOR_FIXTURES = [
             "candidate_loss_probe_status": "ready",
         },
     ),
+    (
+        {"targets": [], "cells": [{"lat": 0, "lon": 0}], "assignment_rule": "highest_cn"},
+        {"analysis_mode": "point"},
+    ),
+    (
+        {"pointing_mode": "nadir", "cells": [{"lat": 0, "lon": 0}]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {"cells": [{"lat": 0, "lon": 0}]},
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {
+            "targets": [],
+            "cells": [
+                {"lat": 95, "lon": 181, "freq_group": True, "pol": "C"}
+            ],
+            "beam_mode": "multiple",
+            "assignment_rule": "highest_cn",
+        },
+        {"analysis_mode": "coverage"},
+    ),
+    (
+        {"targets": [], "beam_mode": "multiple", "dual_pol": False,
+         "cells": [{"lat": 0, "lon": 0, "freq_group": 1, "pol": "B"}]},
+        {"analysis_mode": "coverage"},
+    ),
 ]
 
 
 def _parser_codes(params):
     codes = []
     try:
-        parse_rf_params(params)
+        parse_rf_params(params, check_cell_lattice=True)
     except RfParamParseError as exc:
         codes.extend(exc.codes)
     codes.extend(
-        parse_rf_params(params, collect_errors=True).get("rf_param_errors", [])
+        parse_rf_params(params, collect_errors=True, check_cell_lattice=True).get("rf_param_errors", [])
     )
     return codes
 
@@ -137,6 +211,10 @@ def _emitted_codes():
         codes.update(_parser_codes(params))
     for overrides, kwargs in _VALIDATOR_FIXTURES:
         rf = {**parse_rf_params(_EARTH_FIXED, collect_errors=True), **overrides}
+        if "targets" in overrides:
+            rf.pop("_raw_targets_count", None)
+        if "cells" in overrides:
+            rf.pop("_raw_cells_count", None)
         codes.update(validate_earth_fixed_request(rf, **kwargs))
     return codes
 
@@ -148,8 +226,22 @@ def _literal_codes(module):
     found = set()
     dynamic_f_strings = []
     for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if (
+                    isinstance(key, ast.Constant)
+                    and key.value == "code"
+                    and isinstance(value, ast.Constant)
+                    and isinstance(value.value, str)
+                ):
+                    found.add(value.value)
         if not isinstance(node, ast.Call):
             continue
+        callee = node.func.id if isinstance(node.func, ast.Name) else None
+        if callee in {"entry", "CellLatticeError"} and node.args:
+            first = node.args[0]
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                found.add(first.value)
         for keyword in node.keywords:
             if keyword.arg not in {"code", "invalid_code", "out_of_range_code"}:
                 continue
@@ -185,7 +277,11 @@ def test_every_code_reachable_from_fixtures_is_registered():
 def test_fixtures_reach_every_literal_parser_and_validator_code():
     # A new literal code in the parser/validator must get a fixture here (and
     # therefore a registry entry), so the registry cannot silently fall behind.
-    literals = _literal_codes(param_parsing) | _literal_codes(earth_fixed_validation)
+    literals = (
+        _literal_codes(param_parsing)
+        | _literal_codes(earth_fixed_validation)
+        | _literal_codes(cell_lattice)
+    )
     unreached = sorted(literals - _emitted_codes())
     assert unreached == []
 
