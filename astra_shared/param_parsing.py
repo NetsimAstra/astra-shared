@@ -1145,7 +1145,7 @@ def _parse_rf_params(
         earth_fixed_errors.append("debug_target_reachability_not_public")
     targets = _canonicalize_targets(params, earth_fixed_errors)
     raw_targets_nonempty = _raw_ground_list_nonempty(params, "targets")
-    if raw_targets_nonempty and raw_cells_nonempty:
+    if pointing_mode == "earth_fixed" and raw_targets_nonempty and raw_cells_nonempty:
         b1_errors.append("earth_fixed_targets_and_cells")
     raw_assignment_rule = params.get("assignment_rule", "highest_elevation")
     if (
@@ -1283,6 +1283,7 @@ def _parse_rf_params(
         "beams": params.get("beams"),
         "freq_reuse_factor": params.get("freq_reuse_factor"),
         "dual_pol": params.get("dual_pol"),
+        "_raw_dual_pol_present": "dual_pol" in params,
         "assignment_rule": assignment_rule,
         "max_steer_deg": max_steer_deg,
         "targets": targets,

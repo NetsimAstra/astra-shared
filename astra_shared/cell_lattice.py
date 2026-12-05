@@ -180,8 +180,10 @@ def validate_cell_lattice_inputs(
         accepted_shape = colours_valid and raw_colours in {1, 3, 4}
         pair_valid = (
             raw_colours <= n_f or (raw_colours == 4 and n_f == 2 and dual_pol is True)
-        ) if accepted_shape and nf_valid and isinstance(dual_pol, bool) else True
-        if not accepted_shape or (nf_valid and isinstance(dual_pol, bool) and not pair_valid):
+        ) if accepted_shape and nf_valid else True
+        if not accepted_shape or (nf_valid and not pair_valid
+                                  and not (raw_colours == 4 and n_f == 2
+                                           and not isinstance(dual_pol, bool))):
             colours_errors.append(entry("cell_lattice_colours_invalid", "colours", raw_colours, n_f=n_f))
 
     return centre + outer + count + invalid + colours_errors

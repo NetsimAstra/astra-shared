@@ -595,6 +595,7 @@ for _run_only_code in (
     "pointing_mode_lattice_hold_unsupported", "cells_pointing_mode_missing",
     "rx_pattern_invalid", "beam_hopping_invalid", "illumination_pattern_invalid",
     "dwell_s_invalid", "earth_fixed_multiple_requires_cells",
+    "rx_pattern_s465_unsupported",
     "assignment_rule_cells_highest_elevation_only", "cells_required",
     "earth_fixed_targets_required", "cells_point_analysis_unsupported",
     "earth_fixed_analysis_mode_unsupported", "shannon_attenuation_factor_invalid",
@@ -605,45 +606,46 @@ for _run_only_code in (
 # The spec's table order for B1 rows. Codes without a row retain parser order
 # ahead of these; existing Part I producers keep their own ordered list.
 _B1_TABLE_ORDER = {
-    "invalid_pointing_mode": 5902,
-    "pointing_mode_lattice_hold_unsupported": 5904,
-    "earth_fixed_phased_array_unsupported": 5908,
-    "earth_fixed_targets_and_cells": 5912,
-    "earth_fixed_multiple_requires_cells": 5914,
-    "assignment_rule_cells_highest_elevation_only": 5916,
-    "cells_required": 5920,
-    "earth_fixed_targets_required": 5920,
-    "cells_require_earth_fixed": 5922,
-    "cells_pointing_mode_missing": 5924,
-    "earth_fixed_footprint_unsupported": 5926,
-    "cells_point_analysis_unsupported": 5928,
-    "cells_not_list": 5932,
-    "cell_not_object": 5934,
-    "cell_coordinate_invalid": 5936,
-    "cells_too_many": 5938,
-    "cell_lattice_centre_lat_out_of_range": 5946,
-    "cell_lattice_row_out_of_range": 5947,
-    "cell_lattice_too_many": 5949,
-    "cell_lattice_input_invalid": 5949,
-    "cell_lattice_colours_invalid": 5969,
-    "cell_lat_out_of_range": 5951,
-    "cell_lon_out_of_range": 5951,
+    "invalid_pointing_mode": 5921,
+    "pointing_mode_lattice_hold_unsupported": 5923,
+    "earth_fixed_phased_array_unsupported": 5927,
+    "earth_fixed_targets_and_cells": 5931,
+    "earth_fixed_multiple_requires_cells": 5933,
+    "assignment_rule_cells_highest_elevation_only": 5935,
+    "cells_required": 5939,
+    "earth_fixed_targets_required": 5939,
+    "cells_require_earth_fixed": 5941,
+    "cells_pointing_mode_missing": 5943,
+    "earth_fixed_footprint_unsupported": 5945,
+    "cells_point_analysis_unsupported": 5947,
+    "earth_fixed_analysis_mode_unsupported": 5949,
+    "cells_not_list": 5951,
+    "cell_not_object": 5953,
+    "cell_coordinate_invalid": 5955,
+    "cells_too_many": 5957,
+    "cell_lattice_centre_lat_out_of_range": 5965,
+    "cell_lattice_row_out_of_range": 5966,
+    "cell_lattice_too_many": 5968,
+    "cell_lattice_input_invalid": 5968,
+    "cell_lattice_colours_invalid": 5988,
+    "cell_lat_out_of_range": 5970,
+    "cell_lon_out_of_range": 5970,
     "cell_label_duplicate": 5891,
     "cell_label_invalid": 5891,
     "tx_power_dbw_invalid": 5901,
     "max_steer_deg_invalid": 5907,
     "max_steer_deg_out_of_range": 5907,
-    "cell_freq_group_invalid": 5967,
-    "cell_pol_invalid": 5967,
-    "cell_pol_b_requires_dual_pol": 5967,
-    "earth_fixed_beam_colour_not_used": 5971,
-    "earth_fixed_beam_bandwidth_not_used": 5971,
-    "earth_fixed_beam_pattern_mismatch": 5973,
-    "rx_pattern_invalid": 5975,
-    "rx_pattern_s465_unsupported": 5977,
-    "beam_hopping_invalid": 5979,
-    "illumination_pattern_invalid": 5981,
-    "dwell_s_invalid": 5985,
+    "cell_freq_group_invalid": 5986,
+    "cell_pol_invalid": 5986,
+    "cell_pol_b_requires_dual_pol": 5986,
+    "earth_fixed_beam_colour_not_used": 5990,
+    "earth_fixed_beam_bandwidth_not_used": 5990,
+    "earth_fixed_beam_pattern_mismatch": 5992,
+    "rx_pattern_invalid": 5994,
+    "rx_pattern_s465_unsupported": 5996,
+    "beam_hopping_invalid": 5998,
+    "illumination_pattern_invalid": 6000,
+    "dwell_s_invalid": 6004,
     "shannon_attenuation_factor_invalid": 6002,
     "overhead_percent_invalid": 6002,
 }
@@ -1052,7 +1054,10 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
                     "value": pol,
                 }
             )
-        elif pol == "B" and rf_params.get("dual_pol") in (None, False):
+        elif pol == "B" and (
+            rf_params.get("dual_pol") is False
+            or (rf_params.get("dual_pol") is None and not rf_params.get("_raw_dual_pol_present"))
+        ):
             entries.append(
                 {
                     "code": "cell_pol_b_requires_dual_pol",
@@ -1100,7 +1105,7 @@ def validate_earth_fixed_request(
             errors.append("rx_pattern_s465_unsupported")
         return list(dict.fromkeys(errors))
     list_kind = earth_fixed_list_kind(rf_params)
-    if list_kind == "both":
+    if list_kind == "both" and "cells_not_list" not in errors:
         errors = [
             code
             for code in errors
@@ -1111,7 +1116,8 @@ def validate_earth_fixed_request(
             }
         ]
         errors.append("earth_fixed_targets_and_cells")
-    elif list_kind == "targets" and rf_params.get("beam_mode") == "multiple":
+    elif (list_kind == "targets" and rf_params.get("beam_mode") == "multiple"
+          and "cells_not_list" not in errors):
         errors.append("earth_fixed_multiple_requires_cells")
     errors.extend(entry["code"] for entry in validate_b1_beam_entries(rf_params))
     if analysis_mode in {"footprint", "multibeam"}:
