@@ -113,6 +113,16 @@ def test_spec_line_order_and_no_row_precedence():
     assert ordered.index("conflicting_cells_sources") < ordered.index("pointing_mode_lattice_hold_unsupported")
 
 
+def test_capacity_row_is_between_illumination_and_dwell():
+    rf = parsed(rf_schema_version=2, pointing_mode="earth_fixed", beam_mode="multiple", cells=[CELL],
+                digital_link=True, mcs_selection="auto", overhead_percent=60,
+                beam_hopping="bogus", illumination_pattern="bogus", dwell_s=0)
+    ordered = entries(rf)
+    assert ordered.index("beam_hopping_invalid") < ordered.index("illumination_pattern_invalid")
+    assert ordered.index("illumination_pattern_invalid") < ordered.index("overhead_percent_invalid")
+    assert ordered.index("overhead_percent_invalid") < ordered.index("dwell_s_invalid")
+
+
 def test_lattice_derived_rows_use_valid_domain_edges():
     base = {"centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 90,
             "rows": 10, "columns": 1, "colours": 1}
