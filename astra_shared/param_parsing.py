@@ -1070,7 +1070,11 @@ def _parse_rf_params(
     if check_cell_lattice and isinstance(cell_lattice, dict):
         lattice_entries = validate_cell_lattice_inputs(
             cell_lattice,
-            n_f=params.get("freq_reuse_factor", 3),
+            # A present JSON null is a failed Part I N_f row; only an absent
+            # key takes the default of three.
+            n_f=("null" if "freq_reuse_factor" in params
+                 and params["freq_reuse_factor"] is None
+                 else params.get("freq_reuse_factor", 3)),
             dual_pol=params.get("dual_pol", False),
             single_card=str(params.get("beam_mode", "single")).lower() != "multiple",
         )
@@ -1282,6 +1286,7 @@ def _parse_rf_params(
         "beam_mode": params.get("beam_mode"),
         "beams": params.get("beams"),
         "freq_reuse_factor": params.get("freq_reuse_factor"),
+        "_raw_freq_reuse_factor_present": "freq_reuse_factor" in params,
         "dual_pol": params.get("dual_pol"),
         "_raw_dual_pol_present": "dual_pol" in params,
         "assignment_rule": assignment_rule,

@@ -980,7 +980,7 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
 
     multiple_card = rf_params.get("beam_mode") == "multiple"
     n_f = rf_params.get("freq_reuse_factor")
-    if n_f is None:
+    if n_f is None and not rf_params.get("_raw_freq_reuse_factor_present"):
         n_f = 3
     n_f_valid = (
         isinstance(n_f, (int, float))

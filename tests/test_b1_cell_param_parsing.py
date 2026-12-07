@@ -674,6 +674,34 @@ def test_cli_earth_fixed_coverage_message_names_form_path():
     )
 
 
+def test_null_frequency_reuse_skips_dependent_cell_and_lattice_bounds():
+    cell = {**CELL, "freq_group": 4}
+    base = {"pointing_mode": "earth_fixed", "beam_mode": "multiple",
+            "cells": [cell]}
+    null_rf = parse({**base, "freq_reuse_factor": None}, collect_errors=True)
+    null_entries = validation_entries_for_codes(
+        null_rf, validate_earth_fixed_request(null_rf, analysis_mode="coverage")
+    )
+    assert not any(entry["code"] == "cell_freq_group_invalid"
+                   for entry in null_entries)
+    default_rf = parse(base, collect_errors=True)
+    default_entries = validation_entries_for_codes(
+        default_rf, validate_earth_fixed_request(default_rf, analysis_mode="coverage")
+    )
+    assert any(entry["code"] == "cell_freq_group_invalid"
+               for entry in default_entries)
+
+    lattice = {"centre_lat": 0, "centre_lon": 0,
+               "cell_diameter_km": 50, "rows": 2, "columns": 2, "colours": 4}
+    null_lattice = parse({**base, "freq_reuse_factor": None,
+                          "cell_lattice": lattice}, collect_errors=True,
+                         check_cell_lattice=True)
+    assert "cell_lattice_colours_invalid" not in null_lattice["rf_param_errors"]
+    default_lattice = parse({**base, "cell_lattice": lattice},
+                            collect_errors=True, check_cell_lattice=True)
+    assert "cell_lattice_colours_invalid" in default_lattice["rf_param_errors"]
+
+
 def test_engine_ignores_stale_lattice_metadata_but_editor_checks_it():
     rf = {"pointing_mode": "earth_fixed", "cells": [CELL],
           "cell_lattice": {"rows": "4"}}
