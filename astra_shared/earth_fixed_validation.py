@@ -62,6 +62,52 @@ def earth_fixed_beams_mode(rf_params: dict | None) -> bool:
     )
 
 
+def occupied_cell_group_count(rf_params: dict | None) -> int:
+    """Count frequency groups occupied by valid Cells for the PFD reference row.
+
+    The parser keeps malformed Cell fields so validation can report every
+    applicable entry.  They must not inflate the PFD group count or erase
+    groups contributed by valid rows.
+    """
+    rf = rf_params or {}
+    cells = rf.get("cells")
+    if not isinstance(cells, list):
+        return 0
+    n_f = 1 if rf.get("beam_mode") == "single" else rf.get("freq_reuse_factor", 3)
+    if n_f is None and not rf.get("_raw_freq_reuse_factor_present"):
+        n_f = 3
+    if (
+        isinstance(n_f, bool)
+        or not isinstance(n_f, (int, float))
+        or not math.isfinite(n_f)
+        or int(n_f) != n_f
+    ):
+        return 0
+    groups: set[int] = set()
+    for cell in cells:
+        if not isinstance(cell, dict):
+            continue
+        if any(
+            isinstance(cell.get(axis), bool)
+            or not isinstance(cell.get(axis), (int, float))
+            or not math.isfinite(cell[axis])
+            or not low <= cell[axis] <= high
+            for axis, low, high in (("lat", -90, 90), ("lon", -180, 180))
+        ):
+            continue
+        group = 1 if rf.get("beam_mode") == "single" else cell.get("freq_group", 1)
+        if (
+            isinstance(group, bool)
+            or not isinstance(group, (int, float))
+            or not math.isfinite(group)
+            or int(group) != group
+            or not 1 <= group <= n_f
+        ):
+            continue
+        groups.add(int(group))
+    return len(groups)
+
+
 def clutter_scoring_enabled(rf_params: dict | None) -> bool:
     """True when the versioned clutter model is switched on for this request.
 
