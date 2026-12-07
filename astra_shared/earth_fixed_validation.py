@@ -319,7 +319,7 @@ _VALIDATION_MESSAGES = {
     ),
     "request_body_invalid_json": (
         "body",
-        "The request body must be valid JSON.",
+        "The request body must be a JSON object.",
     ),
     "earth_fixed_footprint_unsupported": (
         "analysis_mode",
