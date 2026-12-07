@@ -251,6 +251,20 @@ def test_lattice_dimension_limit_keeps_independent_product_and_pole_errors():
     ]
 
 
+@pytest.mark.parametrize("rows,columns", [(1001, 2.5), (2.5, 1001)])
+def test_lattice_fractional_dimension_never_produces_a_rounded_product(rows, columns):
+    parsed = parse(
+        {"beam_mode": "single", "cell_lattice": {
+            "centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 50,
+            "rows": rows, "columns": columns, "colours": 1,
+        }},
+        collect_errors=True, check_cell_lattice=True,
+    )
+    codes = parsed["rf_param_errors"]
+    assert "cell_lattice_too_many" not in codes
+    assert "cell_lattice_input_invalid" in codes
+
+
 def test_lattice_huge_integer_dimensions_never_iterate_or_raise():
     parsed = parse(
         {
