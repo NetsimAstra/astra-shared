@@ -125,3 +125,32 @@ def test_point_with_empty_first_cells_list_keeps_only_conflict():
     assert codes(analysis_mode="point", cells_json="[]", cells=[CELL]) == [
         "conflicting_cells_sources"
     ]
+
+
+def test_invalid_cell_row_still_counts_as_sent_outside_earth_fixed():
+    result = codes(pointing_mode="earth_moving", cells=[False])
+    assert "cells_require_earth_fixed" in result
+
+
+def test_both_lists_count_sent_targets_even_when_one_row_is_invalid():
+    rf = parse_rf_params({**BASE, "targets": [TARGET, {**TARGET, "target_lat": "x"}],
+                          "cells": [CELL]}, collect_errors=True)
+    rendered = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage"))
+    message = next(item["message"] for item in rendered
+                   if item["code"] == "earth_fixed_targets_and_cells")
+    assert "2 targets and 1 cells" in message
+
+
+def test_multiple_targets_and_invalid_cell_row_never_add_requires_cells():
+    result = codes(beam_mode="multiple", targets=[TARGET], cells=[False])
+    assert "earth_fixed_targets_and_cells" in result
+    assert "earth_fixed_multiple_requires_cells" not in result
+
+
+def test_cell_cap_message_counts_sent_rows_before_invalid_rows_are_filtered():
+    rf = parse_rf_params({**BASE, "cells": [None] * 1001}, collect_errors=True)
+    rendered = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage"))
+    message = next(item["message"] for item in rendered if item["code"] == "cells_too_many")
+    assert "got 1001" in message
