@@ -935,28 +935,7 @@ def validate_b1_beam_entries(rf_params: dict) -> list[dict]:
         if "bandwidth_hz" in beam:
             entries.append({"code": "earth_fixed_beam_bandwidth_not_used", **context})
         if index > 1 and isinstance(beams[0], dict):
-            first = beams[0]
-            field = None
-            if beam.get("pattern") != first.get("pattern"):
-                field = "pattern"
-            else:
-                first_gain = first.get("max_gain_dbi", rf_params.get("max_gain_dbi"))
-                gain = beam.get("max_gain_dbi", rf_params.get("max_gain_dbi"))
-                if all(
-                    isinstance(value, (int, float)) and not isinstance(value, bool)
-                    for value in (first_gain, gain)
-                ):
-                    try:
-                        if math.isfinite(float(first_gain)) and math.isfinite(float(gain)):
-                            # Decimal from the submitted decimal spelling
-                            # keeps exactly 0.01 dB within the inclusive
-                            # tolerance (binary float subtraction does not).
-                            if abs(Decimal(str(gain)) - Decimal(str(first_gain))) > Decimal("0.01"):
-                                field = "max_gain_dbi"
-                    except OverflowError:
-                        pass  # The numeric field's own row reports malformed gain.
-                if field is None and beam.get("scan_state_deg", 0) != first.get("scan_state_deg", 0):
-                    field = "scan_state_deg"
+            field = compare_b1_beam_pattern(beams[0], beam, rf_params)
             if field is not None:
                 entries.append({
                     "code": "earth_fixed_beam_pattern_mismatch",
@@ -964,6 +943,60 @@ def validate_b1_beam_entries(rf_params: dict) -> list[dict]:
                     "field_name": field,
                 })
     return entries
+
+
+def _comparable_beam_number(value: object, lower: str, upper: str) -> Decimal | None:
+    """Use submitted decimal spellings and leave invalid values to their own row."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        number = Decimal(str(value))
+    except (ValueError, OverflowError):
+        return None
+    return number if number.is_finite() and Decimal(lower) <= number <= Decimal(upper) else None
+
+
+def _resolved_beam_gain(beam: dict, rf_params: dict) -> Decimal | None:
+    peak = beam.get("pattern_peak_gain_dbi")
+    if peak is not None:
+        return _comparable_beam_number(peak, "-1000", "100")
+    minimum = "10" if rf_params.get("antenna_model") == "itu_s672" else "-10"
+    return _comparable_beam_number(
+        beam.get("max_gain_dbi", rf_params.get("max_gain_dbi")), minimum, "60"
+    )
+
+
+def _comparable_pattern_table(beam: dict):
+    table = beam.get("pattern_table")
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        return Ellipsis  # The table's own validation row handles this value.
+    return {key: value for key, value in table.items()
+            if key not in {"enabled", "validation"}}
+
+
+def compare_b1_beam_pattern(first: dict, beam: dict, rf_params: dict) -> str | None:
+    """Name the first eligible R1 difference from the resolved beam-1 pattern."""
+    if "pattern_table" in first or "pattern_table" in beam:
+        first_table = _comparable_pattern_table(first)
+        table = _comparable_pattern_table(beam)
+        if Ellipsis not in (first_table, table) and first_table != table:
+            return "pattern"
+    elif first.get("pattern") != beam.get("pattern"):
+        return "pattern"
+
+    first_gain = _resolved_beam_gain(first, rf_params)
+    gain = _resolved_beam_gain(beam, rf_params)
+    if first_gain is not None and gain is not None:
+        if abs(first_gain - gain) > Decimal("0.01"):
+            return "max_gain_dbi"
+
+    first_scan = _comparable_beam_number(first.get("scan_state_deg", 0), "0", "90")
+    scan = _comparable_beam_number(beam.get("scan_state_deg", 0), "0", "90")
+    if first_scan is not None and scan is not None and first_scan != scan:
+        return "scan_state_deg"
+    return None
 
 
 def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
