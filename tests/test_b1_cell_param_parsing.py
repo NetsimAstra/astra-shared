@@ -640,12 +640,17 @@ def test_multiple_earth_fixed_beams_compare_pattern_gain_and_scan_in_order():
     rf = parse({
         "pointing_mode": "earth_fixed", "beam_mode": "multiple", "cells": [CELL],
         "beams": [
-            {"label": "B1", "pattern": "same", "max_gain_dbi": 32.000},
-            {"label": "B2", "pattern": "same", "max_gain_dbi": 32.008},
-            {"label": "B3", "pattern": "other", "max_gain_dbi": 40},
-            {"label": "B4", "pattern": "same", "max_gain_dbi": 32.02},
+            {"label": "B1", "pattern": "same", "max_gain_dbi": 32.000,
+             "pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[0]]}},
+            {"label": "B2", "pattern": "same", "max_gain_dbi": 32.008,
+             "pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[0]]}},
+            {"label": "B3", "pattern": "other", "max_gain_dbi": 40,
+             "pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[-1]]}},
+            {"label": "B4", "pattern": "same", "max_gain_dbi": 32.02,
+             "pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[0]]}},
             {"label": "B5", "pattern": "same", "max_gain_dbi": 32,
-             "scan_state_deg": 2},
+             "scan_state_deg": 2,
+             "pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[0]]}},
         ],
     }, collect_errors=True)
     entries = validation_entries_for_codes(

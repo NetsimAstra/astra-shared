@@ -38,6 +38,24 @@ def test_equal_inline_tables_ignore_filename_enabled_and_validation_record():
                    for item in validate_b1_beam_entries(rf))
 
 
+@pytest.mark.parametrize("metadata", [
+    {"filename": "other.csv"},
+    {"frequency_hz": 12_000_000_000},
+    {"source_format": "csv"},
+    {"schema_version": 7},
+])
+def test_equal_tables_ignore_file_and_metadata_fields(metadata):
+    other = beam(pattern="other.csv")
+    other["pattern_table"].update(metadata)
+    assert mismatch(beam(), other) is None
+
+
+def test_pattern_names_without_inline_tables_do_not_enter_engine_comparison():
+    first = beam(pattern_table=None, pattern="a.csv")
+    other = beam(pattern_table=None, pattern="b.csv")
+    assert mismatch(first, other) is None
+
+
 def test_different_inline_tables_override_equal_pattern_names():
     other = beam()
     other["pattern_table"]["gain_dbi"][0][0] = 1

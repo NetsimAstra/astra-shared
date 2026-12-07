@@ -92,12 +92,12 @@ def test_invalid_first_cells_json_never_reads_inline_cells():
     assert result == ["invalid_cells_json"]
     footprint = codes(analysis_mode="footprint", beam_mode="multiple", targets=[TARGET],
                       cells_json="{", cells=[{**CELL, "lat": 95}])
-    assert footprint == ["invalid_cells_json", "earth_fixed_footprint_unsupported"]
+    assert footprint == ["earth_fixed_footprint_unsupported", "invalid_cells_json"]
 
 
 def test_empty_first_cells_list_keeps_multiple_targets_row():
     result = codes(beam_mode="multiple", targets=[TARGET], cells_json="[]", cells=[CELL])
-    assert result == ["conflicting_cells_sources", "earth_fixed_multiple_requires_cells"]
+    assert result == ["earth_fixed_multiple_requires_cells", "conflicting_cells_sources"]
 
 
 def test_nonlist_first_cells_source_hides_list_dependent_rows():

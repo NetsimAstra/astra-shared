@@ -73,6 +73,12 @@ def test_malformed_row_still_counts_as_sent_in_moving_mode():
     assert "cells_require_earth_fixed" in result
 
 
+def test_moving_mode_row_reports_received_non_object_count():
+    result = rows(pointing_mode="earth_moving", cells=[None])
+    entry = next(row for row in result if row["code"] == "cells_require_earth_fixed")
+    assert "got 1 cells" in entry["message"]
+
+
 def test_invalid_cell_row_still_counts_for_both_lists():
     result = codes(pointing_mode="earth_fixed", beam_mode="multiple",
                    targets=[TARGET], cells=[False])

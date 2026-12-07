@@ -669,7 +669,11 @@ def _raw_ground_list_nonempty(params: dict, key: str) -> bool:
         try:
             selected = json.loads(encoded) if isinstance(encoded, str) else encoded
         except (TypeError, ValueError):
-            return False
+            if key != "targets":
+                return False
+            selected = params.get(key)
+        if key == "targets" and not isinstance(selected, list):
+            selected = params.get(key)
     else:
         selected = params.get(key)
     return isinstance(selected, list) and bool(selected)
@@ -682,7 +686,11 @@ def _raw_ground_list_count(params: dict, key: str) -> int:
         try:
             selected = json.loads(encoded) if isinstance(encoded, str) else encoded
         except (TypeError, ValueError):
-            return 0
+            if key != "targets":
+                return 0
+            selected = params.get(key)
+        if key == "targets" and not isinstance(selected, list):
+            selected = params.get(key)
     else:
         selected = params.get(key)
     return len(selected) if isinstance(selected, list) else 0
@@ -890,30 +898,37 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
     if "targets_json" in params and params.get("targets_json") not in (None, ""):
         try:
             decoded = params["targets_json"]
-            sources.append(json.loads(decoded) if isinstance(decoded, str) else decoded)
+            decoded = json.loads(decoded) if isinstance(decoded, str) else decoded
         except (TypeError, ValueError, json.JSONDecodeError):
             errors.append("invalid_targets_json")
-            return []
+        else:
+            if isinstance(decoded, list):
+                sources.append(decoded)
+            else:
+                errors.append("targets_not_list")
     if "targets" in params and params.get("targets") is not None:
         sources.append(params.get("targets"))
 
-    if len(sources) == 2 and not _strict_json_equal(sources[0], sources[1]):
-        errors.append("conflicting_targets_sources")
-
     canonical_sources = []
-    for source in sources[:1]:
+    source_errors = []
+    for source in sources:
+        row_errors = []
         if not isinstance(source, list):
-            errors.append("targets_not_list")
+            row_errors.append("targets_not_list")
+            canonical_sources.append([])
+            source_errors.append(row_errors)
             continue
         if len(source) > MAX_EARTH_FIXED_TARGETS:
             # One error for the whole list, not one per row.
-            errors.append("targets_too_many")
+            row_errors.append("targets_too_many")
+            canonical_sources.append([])
+            source_errors.append(row_errors)
             continue
         used_ids: set[str] = set()
         canonical = []
         for index, row in enumerate(source):
             if not isinstance(row, dict):
-                errors.append("target_not_object")
+                row_errors.append("target_not_object")
                 continue
             raw_target_id = row.get("target_id")
             # Treat an explicit JSON null as "not supplied" (auto-generate), not as
@@ -921,7 +936,7 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
             target_id_supplied = "target_id" in row and raw_target_id is not None
             target_id = str(raw_target_id).strip() if raw_target_id is not None else ""
             if target_id_supplied and not target_id:
-                errors.append("target_id_blank")
+                row_errors.append("target_id_blank")
                 continue
             if not target_id:
                 next_id = index + 1
@@ -930,7 +945,7 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
                     next_id += 1
                     target_id = f"target-{next_id}"
             if target_id in used_ids:
-                errors.append("target_id_duplicate")
+                row_errors.append("target_id_duplicate")
                 continue
             used_ids.add(target_id)
             label = (
@@ -941,34 +956,34 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
             try:
                 lat = float(row.get("target_lat"))
             except (TypeError, ValueError, OverflowError):
-                errors.append("target_lat_invalid")
+                row_errors.append("target_lat_invalid")
                 continue
             try:
                 lon = float(row.get("target_lon"))
             except (TypeError, ValueError, OverflowError):
-                errors.append("target_lon_invalid")
+                row_errors.append("target_lon_invalid")
                 continue
             try:
                 alt = float(row.get("target_alt_km", 0.0) or 0.0)
             except (TypeError, ValueError, OverflowError):
-                errors.append("target_altitude_unsupported")
+                row_errors.append("target_altitude_unsupported")
                 continue
             if not math.isfinite(lat) or not -90.0 <= lat <= 90.0:
-                errors.append(
+                row_errors.append(
                     "target_lat_out_of_range"
                     if math.isfinite(lat)
                     else "target_lat_invalid"
                 )
                 continue
             if not math.isfinite(lon) or not -180.0 <= lon <= 180.0:
-                errors.append(
+                row_errors.append(
                     "target_lon_out_of_range"
                     if math.isfinite(lon)
                     else "target_lon_invalid"
                 )
                 continue
             if not math.isfinite(alt) or alt != 0.0:
-                errors.append("target_altitude_unsupported")
+                row_errors.append("target_altitude_unsupported")
                 continue
             canonical.append(
                 {
@@ -980,6 +995,15 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
                 }
             )
         canonical_sources.append(canonical)
+        source_errors.append(row_errors)
+
+    if source_errors:
+        errors.extend(source_errors[0])
+    if len(sources) == 2 and (
+        source_errors[0] or source_errors[1]
+        or not _strict_json_equal(canonical_sources[0], canonical_sources[1])
+    ):
+        errors.append("conflicting_targets_sources")
 
     return canonical_sources[0] if canonical_sources else []
 

@@ -135,7 +135,8 @@ _PARSER_FIXTURES = [
 _VALIDATOR_FIXTURES = [
     (
         {"beam_mode": "multiple", "beams": [
-            {"pattern": "A"}, {"pattern": "B"},
+            {"pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[0]]}},
+            {"pattern_table": {"psi_deg": [0], "phi_deg": [0], "gain_dbi": [[-1]]}},
         ]},
         {"analysis_mode": "coverage"},
     ),

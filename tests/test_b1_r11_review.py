@@ -162,7 +162,7 @@ def test_spec_line_order_and_no_row_precedence():
     assert ordered.index("max_steer_deg_out_of_range") < ordered.index("pointing_mode_lattice_hold_unsupported")
     rf = parsed(pointing_mode="lattice_hold", cells=[CELL], cells_json="[]")
     ordered = entries(rf)
-    assert ordered.index("conflicting_cells_sources") < ordered.index("pointing_mode_lattice_hold_unsupported")
+    assert ordered.index("pointing_mode_lattice_hold_unsupported") < ordered.index("conflicting_cells_sources")
 
 
 def test_capacity_row_is_between_illumination_and_dwell():

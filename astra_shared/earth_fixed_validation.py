@@ -73,7 +73,8 @@ def occupied_cell_group_count(rf_params: dict | None) -> int:
     cells = rf.get("cells")
     if not isinstance(cells, list):
         return 0
-    n_f = 1 if rf.get("beam_mode") == "single" else rf.get("freq_reuse_factor", 3)
+    single_card = rf.get("beam_mode") != "multiple"
+    n_f = 1 if single_card else rf.get("freq_reuse_factor", 3)
     if n_f is None and not rf.get("_raw_freq_reuse_factor_present"):
         n_f = 3
     if (
@@ -95,7 +96,7 @@ def occupied_cell_group_count(rf_params: dict | None) -> int:
             for axis, low, high in (("lat", -90, 90), ("lon", -180, 180))
         ):
             continue
-        group = 1 if rf.get("beam_mode") == "single" else cell.get("freq_group", 1)
+        group = 1 if single_card else cell.get("freq_group", 1)
         if (
             isinstance(group, bool)
             or not isinstance(group, (int, float))
@@ -666,6 +667,8 @@ _B1_TABLE_ORDER = {
     "earth_fixed_footprint_unsupported": 5945,
     "cells_point_analysis_unsupported": 5947,
     "earth_fixed_analysis_mode_unsupported": 5949,
+    "invalid_cells_json": 5951,
+    "conflicting_cells_sources": 5951,
     "cells_not_list": 5951,
     "cell_not_object": 5953,
     "cell_coordinate_invalid": 5955,
@@ -1019,7 +1022,7 @@ def _comparable_pattern_table(beam: dict):
     if not isinstance(table, dict):
         return Ellipsis  # The table's own validation row handles this value.
     return {key: value for key, value in table.items()
-            if key not in {"enabled", "validation"}}
+            if key in {"psi_deg", "phi_deg", "gain_dbi"}}
 
 
 def compare_b1_beam_pattern(first: dict, beam: dict, rf_params: dict) -> str | None:
@@ -1029,8 +1032,6 @@ def compare_b1_beam_pattern(first: dict, beam: dict, rf_params: dict) -> str | N
         table = _comparable_pattern_table(beam)
         if Ellipsis not in (first_table, table) and first_table != table:
             return "pattern"
-    elif first.get("pattern") != beam.get("pattern"):
-        return "pattern"
 
     first_gain = _resolved_beam_gain(first, rf_params)
     gain = _resolved_beam_gain(beam, rf_params)

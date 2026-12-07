@@ -37,5 +37,21 @@ def test_single_card_cells_occupy_one_group():
     assert occupied_cell_group_count({"beam_mode": "single", "cells": [cell(2)]}) == 1
 
 
+@pytest.mark.parametrize("mode", [None, "single"])
+def test_default_single_card_occupies_only_group_one(mode):
+    rf = {"cells": [cell(1), cell(2)]}
+    if mode is not None:
+        rf["beam_mode"] = mode
+    assert occupied_cell_group_count(rf) == 1
+    assert occupied_cell_group_count({**rf, "beam_mode": None}) == 1
+
+
+def test_boolean_group_does_not_merge_with_valid_group():
+    assert occupied_cell_group_count(
+        {"beam_mode": "multiple", "freq_reuse_factor": 3,
+         "cells": [cell(True), cell(2)]}
+    ) == 1
+
+
 def test_malformed_list_does_not_claim_a_group():
     assert occupied_cell_group_count({"beam_mode": "multiple", "cells": "x"}) == 0
