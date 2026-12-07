@@ -54,7 +54,7 @@ def test_occurrence_entries_survive_exception_and_render_exact_context():
     envelope = request_validation_error_envelope(exc.entries)
     assert [item["occurrence"]["cell_index"] for item in envelope["errors"]] == [1, 2]
     assert envelope["errors"][0]["message"] == (
-        "cell C1: lat must be a number in degrees (got string). "
+        "C1: lat must be a number in degrees (got string). "
         "Set lat to a number."
     )
 

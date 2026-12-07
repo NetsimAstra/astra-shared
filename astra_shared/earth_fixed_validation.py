@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from decimal import Decimal
 
 
 def resolve_pointing_mode(raw: dict) -> tuple[object, str | None, str | None]:
@@ -175,7 +176,7 @@ _VALIDATION_MESSAGES = {
     ),
     "cell_coordinate_invalid": (
         "cells",
-        "cell <label>: <field> must be a number in degrees (got <type>). Set <field> to a number.",
+        "<label>: <field> must be a number in degrees (got <type>). Set <field> to a number.",
     ),
     "cell_lat_out_of_range": (
         "cells",
@@ -307,7 +308,7 @@ _VALIDATION_MESSAGES = {
     ),
     "earth_fixed_analysis_mode_unsupported": (
         "analysis_mode",
-        "Earth-fixed pointing is not supported for this analysis mode.",
+        "Earth-fixed Coverage runs from the form in this release. The CLI runs Nadir and Earth-moving Coverage. Run this file from the form.",
     ),
     "earth_fixed_phased_array_unsupported": (
         "antenna_model",
@@ -947,7 +948,10 @@ def validate_b1_beam_entries(rf_params: dict) -> list[dict]:
                 ):
                     try:
                         if math.isfinite(float(first_gain)) and math.isfinite(float(gain)):
-                            if abs(float(gain) - float(first_gain)) > 0.01:
+                            # Decimal from the submitted decimal spelling
+                            # keeps exactly 0.01 dB within the inclusive
+                            # tolerance (binary float subtraction does not).
+                            if abs(Decimal(str(gain)) - Decimal(str(first_gain))) > Decimal("0.01"):
                                 field = "max_gain_dbi"
                     except OverflowError:
                         pass  # The numeric field's own row reports malformed gain.

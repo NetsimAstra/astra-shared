@@ -631,6 +631,49 @@ def test_multiple_earth_fixed_beams_compare_pattern_gain_and_scan_in_order():
     )] == [True, True, True]
 
 
+@pytest.mark.parametrize("second,expected", [
+    (20.009999, False), (20.01, False), (30.01, False),
+    (20.010001, True), (20.02, True),
+])
+def test_earth_fixed_beam_gain_tolerance_is_inclusive(second, expected):
+    first = 30 if second == 30.01 else 20
+    rf = parse({
+        "pointing_mode": "earth_fixed", "beam_mode": "multiple", "cells": [CELL],
+        "beams": [{"label": "B1", "max_gain_dbi": first},
+                  {"label": "B2", "max_gain_dbi": second}],
+    }, collect_errors=True)
+    entries = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage")
+    )
+    assert any(entry["code"] == "earth_fixed_beam_pattern_mismatch" for entry in entries) is expected
+
+
+@pytest.mark.parametrize("label,shown", [("C1", "C1"), (5, "Cell-1")])
+def test_typed_cell_coordinate_message_omits_cell_prefix(label, shown):
+    rf = parse({
+        "pointing_mode": "earth_fixed", "cells": [{**CELL, "label": label, "lat": "x"}],
+    }, collect_errors=True)
+    entries = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage")
+    )
+    message = next(entry["message"] for entry in entries
+                   if entry["code"] == "cell_coordinate_invalid")
+    assert message.startswith(f"{shown}: lat must be a number in degrees"), message
+
+
+def test_cli_earth_fixed_coverage_message_names_form_path():
+    rf = parse({"pointing_mode": "earth_fixed", "cells": [CELL]}, collect_errors=True)
+    entries = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage", entry_point="ui_cli")
+    )
+    message = next(entry["message"] for entry in entries
+                   if entry["code"] == "earth_fixed_analysis_mode_unsupported")
+    assert message == (
+        "Earth-fixed Coverage runs from the form in this release. "
+        "The CLI runs Nadir and Earth-moving Coverage. Run this file from the form."
+    )
+
+
 def test_engine_ignores_stale_lattice_metadata_but_editor_checks_it():
     rf = {"pointing_mode": "earth_fixed", "cells": [CELL],
           "cell_lattice": {"rows": "4"}}
