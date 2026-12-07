@@ -95,6 +95,13 @@ def test_invalid_reuse_factor_does_not_hide_independent_colour_shape_entry():
     assert "cell_lattice_colours_invalid" in codes
 
 
+def test_cell_latitude_row_precedes_cell_polarization_row():
+    rf = parsed(pointing_mode="earth_fixed", beam_mode="multiple",
+                cells=[{**CELL, "lat": 95, "pol": "X"}])
+    ordered = entries(rf)
+    assert ordered.index("cell_lat_out_of_range") < ordered.index("cell_pol_invalid")
+
+
 def test_s465_is_run_only_and_kept_at_run():
     assert EARTH_FIXED_VALIDATION_REGISTRY["rx_pattern_s465_unsupported"]["run_only"] is True
     assert "rx_pattern_s465_unsupported" in entries(
