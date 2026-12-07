@@ -144,3 +144,7 @@ def test_nonfinite_tx_keeps_multiple_table_order_and_single_legacy_order():
                     tx_power_dbw=float("inf"), cells=[{**CELL, "lat": 95}])
     ordered = entries(single)
     assert ordered.index("tx_power_dbw_invalid") < ordered.index("cell_lat_out_of_range")
+    single_duplicate = parsed(pointing_mode="earth_fixed", beam_mode="single",
+                              tx_power_dbw=float("inf"), cells=duplicate)
+    ordered = entries(single_duplicate)
+    assert ordered.index("tx_power_dbw_invalid") < ordered.index("cell_label_duplicate")
