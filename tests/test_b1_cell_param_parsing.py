@@ -84,6 +84,19 @@ def test_bad_reuse_factor_skips_dependent_lattice_pair_entry():
         assert "cell_lattice_colours_invalid" not in parsed["rf_param_errors"]
 
 
+def test_null_dual_pol_does_not_default_to_false_for_four_colours_two_groups():
+    lattice = {"centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 90,
+               "rows": 1, "columns": 1, "colours": 4}
+    invalid = parse({"beam_mode": "multiple", "freq_reuse_factor": 2,
+                     "dual_pol": None, "cell_lattice": lattice},
+                    collect_errors=True, check_cell_lattice=True)
+    assert "cell_lattice_colours_invalid" not in invalid["rf_param_errors"]
+    false = parse({"beam_mode": "multiple", "freq_reuse_factor": 2,
+                   "dual_pol": False, "cell_lattice": lattice},
+                  collect_errors=True, check_cell_lattice=True)
+    assert "cell_lattice_colours_invalid" in false["rf_param_errors"]
+
+
 def test_repeated_label_has_one_entry_per_label_not_per_repeat():
     cells = [{"label": label, "lat": 0, "lon": 0} for label in ("X", "X", "X", "Y", "Y")]
     parsed = parse({"cells": cells}, collect_errors=True)

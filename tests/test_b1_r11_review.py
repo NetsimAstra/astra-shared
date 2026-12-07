@@ -76,6 +76,17 @@ def test_independent_colour_pair_is_checked_even_with_invalid_dual(colours, n_f,
     assert "cell_lattice_colours_invalid" in codes
 
 
+@pytest.mark.parametrize("dual", ["true", None, 0, 1])
+def test_four_colours_two_groups_skips_pair_only_for_invalid_dual(dual):
+    lattice = {"centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 90,
+               "rows": 1, "columns": 1, "colours": 4}
+    codes = [item["code"] for item in validate_cell_lattice_inputs(
+        lattice, n_f=2, dual_pol=dual)]
+    assert "cell_lattice_colours_invalid" not in codes
+    assert "cell_lattice_colours_invalid" in [item["code"] for item in
+                                              validate_cell_lattice_inputs(lattice, n_f=2, dual_pol=False)]
+
+
 def test_s465_is_run_only_and_kept_at_run():
     assert EARTH_FIXED_VALIDATION_REGISTRY["rx_pattern_s465_unsupported"]["run_only"] is True
     assert "rx_pattern_s465_unsupported" in entries(
