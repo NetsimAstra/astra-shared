@@ -78,3 +78,28 @@ def test_invalid_cell_row_still_counts_for_both_lists():
                    targets=[TARGET], cells=[False])
     assert "earth_fixed_targets_and_cells" in result
     assert "earth_fixed_multiple_requires_cells" not in result
+
+
+def test_sent_malformed_cell_keeps_moving_mode_row():
+    result = codes(pointing_mode="earth_moving", cells=[False])
+    assert "cells_require_earth_fixed" in result
+
+
+def test_sent_invalid_cells_count_is_not_filtered_to_zero():
+    result = rows(pointing_mode="earth_fixed", cells=[None] * 1001)
+    cap = next(row for row in result if row["code"] == "cells_too_many")
+    assert "got 1001" in cap["message"]
+
+
+def test_both_lists_count_unusable_target_row_as_sent():
+    result = rows(pointing_mode="earth_fixed", beam_mode="multiple",
+                  targets=[TARGET, {**TARGET, "target_lat": "x"}], cells=[CELL])
+    both = next(row for row in result if row["code"] == "earth_fixed_targets_and_cells")
+    assert "2 targets and 1 cells" in both["message"]
+
+
+def test_both_lists_row_suppresses_multiple_targets_only_row():
+    result = codes(pointing_mode="earth_fixed", beam_mode="multiple",
+                   targets=[TARGET], cells=[False])
+    assert "earth_fixed_targets_and_cells" in result
+    assert "earth_fixed_multiple_requires_cells" not in result
