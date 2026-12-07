@@ -1121,7 +1121,7 @@ def validate_earth_fixed_request(
         ]
         errors.append("earth_fixed_targets_and_cells")
     elif (list_kind == "targets" and rf_params.get("beam_mode") == "multiple"
-          and "cells_not_list" not in errors):
+          and "cells_not_list" not in errors and "invalid_cells_json" not in errors):
         errors.append("earth_fixed_multiple_requires_cells")
     errors.extend(entry["code"] for entry in validate_b1_beam_entries(rf_params))
     if analysis_mode in {"footprint", "multibeam"}:
@@ -1157,16 +1157,19 @@ def validate_earth_fixed_request(
     if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
         errors.append("cells_point_analysis_unsupported")
     has_malformed_cells = any(code in _MALFORMED_CELL_CODES for code in errors)
-    if (analysis_mode == "coverage" and list_kind != "targets") or has_malformed_cells:
+    if analysis_mode == "coverage" and not rf_params.get("_raw_targets_source_present"):
         # The parser retains its legacy empty-target code for compatibility;
         # the Coverage boundary renders the one Cells empty-set row instead.
         errors = [
             code for code in errors
             if code not in {"earth_fixed_targets_required", "targets_required"}
         ]
-    if list_kind is None and fallback_target is None and not has_malformed_cells:
+    if (list_kind is None and fallback_target is None and not has_malformed_cells
+            and "conflicting_targets_sources" not in errors):
         errors.append(
-            "cells_required" if analysis_mode == "coverage" else "earth_fixed_targets_required"
+            "cells_required" if analysis_mode == "coverage"
+            and not rf_params.get("_raw_targets_source_present")
+            else "earth_fixed_targets_required"
         )
     if list_kind == "cells" and rf_params.get("assignment_rule") != "highest_elevation":
         errors.append("assignment_rule_cells_highest_elevation_only")

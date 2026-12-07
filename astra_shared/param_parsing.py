@@ -664,26 +664,28 @@ def _finite_json_number(value) -> float | int | None:
 
 def _raw_ground_list_nonempty(params: dict, key: str) -> bool:
     """Check source presence before malformed rows can disappear in normalization."""
-    values = [params.get(key)]
     encoded = params.get(f"{key}_json")
     if encoded not in (None, ""):
         try:
-            values.append(json.loads(encoded) if isinstance(encoded, str) else encoded)
+            selected = json.loads(encoded) if isinstance(encoded, str) else encoded
         except (TypeError, ValueError):
-            pass
-    return any(isinstance(value, list) and bool(value) for value in values)
+            return False
+    else:
+        selected = params.get(key)
+    return isinstance(selected, list) and bool(selected)
 
 
 def _raw_ground_list_count(params: dict, key: str) -> int:
     """Count sent rows before invalid members are removed by normalization."""
-    values = [params.get(key)]
     encoded = params.get(f"{key}_json")
     if encoded not in (None, ""):
         try:
-            values.append(json.loads(encoded) if isinstance(encoded, str) else encoded)
+            selected = json.loads(encoded) if isinstance(encoded, str) else encoded
         except (TypeError, ValueError):
-            pass
-    return max((len(value) for value in values if isinstance(value, list)), default=0)
+            return 0
+    else:
+        selected = params.get(key)
+    return len(selected) if isinstance(selected, list) else 0
 
 
 def _cell_error_entry(
@@ -714,6 +716,7 @@ def _canonicalize_cells(
             sources.append([] if decoded is None else decoded)
         except (TypeError, ValueError, json.JSONDecodeError):
             errors.append("invalid_cells_json")
+            return [], False, []
     if "cells" in params:
         # JSON null is the empty cell list.
         sources.append([] if params.get("cells") is None else params.get("cells"))
@@ -722,7 +725,7 @@ def _canonicalize_cells(
         errors.append("conflicting_cells_sources")
 
     canonical_sources: list[tuple[list[dict], list[int]]] = []
-    raw_nonempty = any(isinstance(source, list) and bool(source) for source in sources)
+    raw_nonempty = bool(sources and isinstance(sources[0], list) and sources[0])
     # Raw equality has already been checked. Validate the selected source once
     # so supplying the same list twice cannot duplicate its occurrences.
     for source in sources[:1]:
@@ -890,11 +893,15 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
             sources.append(json.loads(decoded) if isinstance(decoded, str) else decoded)
         except (TypeError, ValueError, json.JSONDecodeError):
             errors.append("invalid_targets_json")
+            return []
     if "targets" in params and params.get("targets") is not None:
         sources.append(params.get("targets"))
 
+    if len(sources) == 2 and not _strict_json_equal(sources[0], sources[1]):
+        errors.append("conflicting_targets_sources")
+
     canonical_sources = []
-    for source in sources:
+    for source in sources[:1]:
         if not isinstance(source, list):
             errors.append("targets_not_list")
             continue
@@ -974,8 +981,6 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
             )
         canonical_sources.append(canonical)
 
-    if len(canonical_sources) == 2 and canonical_sources[0] != canonical_sources[1]:
-        errors.append("conflicting_targets_sources")
     return canonical_sources[0] if canonical_sources else []
 
 
@@ -1170,7 +1175,10 @@ def _parse_rf_params(
         b1_error_entries.append(
             _cell_error_entry("cells_pointing_mode_missing", key="pointing_mode")
         )
-    if pointing_mode == "earth_fixed" and not targets and not raw_cells_nonempty:
+    if (pointing_mode == "earth_fixed" and not targets and not raw_cells_nonempty
+            and "conflicting_targets_sources" not in earth_fixed_errors
+            and "conflicting_cells_sources" not in b1_errors
+            and not (params.get("beam_mode") == "multiple" and raw_targets_nonempty)):
         earth_fixed_errors.append("earth_fixed_targets_required")
     if pointing_mode == "earth_fixed" and antenna_model == "phased_array":
         earth_fixed_errors.append("earth_fixed_phased_array_unsupported")
@@ -1295,6 +1303,7 @@ def _parse_rf_params(
         "cells": cells,
         "_raw_targets_count": _raw_ground_list_count(params, "targets"),
         "_raw_cells_count": _raw_ground_list_count(params, "cells"),
+        "_raw_targets_source_present": "targets" in params or "targets_json" in params,
         "_cell_source_indices": cell_source_indices,
         "cell_lattice": cell_lattice,
         "beam_hopping": beam_hopping,
