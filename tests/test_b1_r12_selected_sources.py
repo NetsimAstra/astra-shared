@@ -105,6 +105,10 @@ def test_nonlist_first_cells_source_hides_list_dependent_rows():
     assert result == ["conflicting_cells_sources", "cells_not_list"]
 
 
+def test_malformed_cells_without_targets_does_not_add_target_row_at_point():
+    assert codes(analysis_mode="rf_log", cells="x") == ["cells_not_list"]
+
+
 def test_non_earth_fixed_with_empty_first_cells_list_has_no_cells_row():
     result = codes(pointing_mode="earth_moving", cells_json="[]", cells=[CELL])
     assert result == ["conflicting_cells_sources"]

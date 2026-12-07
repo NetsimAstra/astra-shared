@@ -1190,7 +1190,8 @@ def validate_earth_fixed_request(
     if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
         errors.append("cells_point_analysis_unsupported")
     has_malformed_cells = any(code in _MALFORMED_CELL_CODES for code in errors)
-    if analysis_mode == "coverage" and not rf_params.get("_raw_targets_source_present"):
+    if ((analysis_mode == "coverage" or has_malformed_cells)
+            and not rf_params.get("_raw_targets_source_present")):
         # The parser retains its legacy empty-target code for compatibility;
         # the Coverage boundary renders the one Cells empty-set row instead.
         errors = [
