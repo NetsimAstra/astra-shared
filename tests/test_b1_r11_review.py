@@ -128,6 +128,32 @@ def test_non_list_cells_does_not_create_a_false_both_lists_row():
     assert "earth_fixed_multiple_requires_cells" not in ordered
 
 
+def test_raw_list_presence_and_count_survive_invalid_rows():
+    moving = entries(parsed(pointing_mode="earth_moving", cells=[False]))
+    assert "cells_require_earth_fixed" in moving
+    multiple = entries(parsed(pointing_mode="earth_fixed", beam_mode="multiple",
+                              targets=[TARGET], cells=[False]))
+    assert "earth_fixed_targets_and_cells" in multiple
+    assert "earth_fixed_multiple_requires_cells" not in multiple
+    rf = parsed(pointing_mode="earth_fixed", cells=[False])
+    rendered = validation_entries_for_codes(
+        rf, validate_earth_fixed_request(rf, analysis_mode="coverage")
+    )
+    message = next(item["message"] for item in rendered if item["code"] == "cell_not_object")
+    assert "cell 1" in message
+
+
+def test_footprint_import_retains_both_lists_but_run_hides_it():
+    rf = parsed(pointing_mode="earth_fixed", targets=[TARGET], cells=[CELL])
+    imported = validate_earth_fixed_request(
+        rf, analysis_mode="footprint", entry_point="ui_import"
+    )
+    run = validate_earth_fixed_request(rf, analysis_mode="footprint")
+    assert "earth_fixed_targets_and_cells" in imported
+    assert "earth_fixed_targets_and_cells" not in run
+    assert "earth_fixed_footprint_unsupported" in run
+
+
 def test_spec_line_order_and_no_row_precedence():
     rf = parsed(pointing_mode="lattice_hold", max_steer_deg=95,
                 cells=[{**CELL, "label": "X"}, {**CELL, "label": "X"}])
@@ -158,6 +184,28 @@ def test_lattice_derived_rows_use_valid_domain_edges():
     assert "cell_lattice_row_out_of_range" in codes(cell_diameter_km=10001)
     assert "cell_lattice_row_out_of_range" not in codes(cell_diameter_km=-5000)
     assert "cell_lattice_too_many" not in codes(rows=2.5, columns=1001)
+    assert "cell_lattice_too_many" not in codes(rows=1001, columns=2.5)
+
+
+def test_cells_and_list_rows_keep_spec_order_across_sources():
+    rf = parsed(pointing_mode="earth_fixed", beam_mode="multiple",
+                cells=[5, CELL], assignment_rule="nearest")
+    ordered = entries(rf)
+    assert ordered.index("assignment_rule_cells_highest_elevation_only") < ordered.index(
+        "cell_not_object"
+    )
+
+    rf = parsed(pointing_mode="earth_fixed", beam_mode="multiple",
+                cells=[{**CELL, "lat": 95, "pol": "X"}])
+    ordered = entries(rf)
+    assert ordered.index("cell_lat_out_of_range") < ordered.index("cell_pol_invalid")
+
+    rf = parsed(pointing_mode="earth_fixed", beam_mode="multiple",
+                targets=[TARGET], cells=[5, CELL])
+    ordered = entries(rf)
+    assert ordered.index("earth_fixed_targets_and_cells") < ordered.index(
+        "cell_not_object"
+    )
 
 
 def test_nonfinite_tx_keeps_multiple_table_order_and_single_legacy_order():
