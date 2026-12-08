@@ -198,6 +198,28 @@ def test_raw_two_list_presence_survives_bad_rows():
 
 def test_malformed_cells_json_and_lattice_are_typed():
     assert "invalid_cells_json" in errors({"cells_json": "not json"})
+
+
+def test_deeply_nested_cells_json_is_a_typed_refusal():
+    nested = "[" * 10_000 + "0" + "]" * 10_000
+    assert "invalid_cells_json" in errors({"cells_json": nested})
+
+
+def test_multiple_token_variant_is_canonical_for_cell_readers():
+    rf = parse({"beam_mode": " Multiple ", "pointing_mode": "earth_fixed",
+                "cells": [CELL]}, collect_errors=True)
+    assert rf["beam_mode"] == "multiple"
+
+
+def test_huge_lattice_dimensions_keep_refusal_message_bounded():
+    lattice = {
+        "centre_lat": 0, "centre_lon": 0, "cell_diameter_km": 1,
+        "rows": 10**300, "columns": 10**300, "colours": 1,
+    }
+    rf = parse({"cell_lattice": lattice}, collect_errors=True, check_cell_lattice=True)
+    entries = validation_entries_for_codes(rf, rf["rf_param_errors"])
+    message = next(item["message"] for item in entries if item["code"] == "cell_lattice_too_many")
+    assert len(message) < 200
     assert "cell_lattice_not_object" in parse(
         {"cell_lattice": "2x4"}, collect_errors=True, check_cell_lattice=True
     )["rf_param_errors"]

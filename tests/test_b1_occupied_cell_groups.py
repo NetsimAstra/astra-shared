@@ -82,3 +82,14 @@ def test_absent_reuse_factor_defaults_to_three_but_explicit_null_does_not():
 
 def test_malformed_list_does_not_claim_a_group():
     assert occupied_cell_group_count({"beam_mode": "multiple", "cells": "x"}) == 0
+
+
+def test_out_of_range_reuse_factor_cannot_supply_occupied_groups():
+    rf = {"beam_mode": "multiple", "freq_reuse_factor": 99, "cells": [cell(5)]}
+    assert occupied_cell_group_count(rf) == 0
+
+
+@pytest.mark.parametrize("mode", ["Multiple", " multiple "])
+def test_multiple_token_variants_count_the_same_groups(mode):
+    rf = {"beam_mode": mode, "freq_reuse_factor": 3, "cells": [cell(1), cell(2)]}
+    assert occupied_cell_group_count(rf) == 2

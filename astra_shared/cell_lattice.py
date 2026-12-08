@@ -231,7 +231,9 @@ def validate_cell_lattice_inputs(
         outer_lat = float(raw_lat) + math.copysign(offset, float(raw_lat) or 1.0)
         if abs(outer_lat) > 90:
             display_lat = (
-                round(outer_lat, 2) if math.isfinite(outer_lat) else "infinite"
+                _round_half_away_from_zero(outer_lat, 2)
+                if math.isfinite(outer_lat) and abs(outer_lat) < 1e20
+                else (outer_lat if math.isfinite(outer_lat) else "infinite")
             )
             outer.append(
                 entry(

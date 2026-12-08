@@ -94,11 +94,11 @@ def test_csv_peak_takes_precedence_over_typed_row_gain():
     assert mismatch(beam(), beam(pattern_peak_gain_dbi=25)) == "max_gain_dbi"
 
 
-def test_out_of_range_csv_peak_cannot_create_gain_mismatch():
+def test_out_of_range_csv_peak_falls_back_to_typed_gain():
     first = beam(pattern_table=None, pattern_peak_gain_dbi=150)
     other = beam(pattern_table=None, pattern_peak_gain_dbi=30)
-    assert mismatch(first, other) is None
-    assert mismatch(other, first) is None
+    assert mismatch(first, other) == "max_gain_dbi"
+    assert mismatch(other, first) == "max_gain_dbi"
 
 
 def test_itu_s672_gain_below_minimum_cannot_create_gain_mismatch():

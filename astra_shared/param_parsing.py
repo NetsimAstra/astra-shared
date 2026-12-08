@@ -668,7 +668,7 @@ def _raw_ground_list_nonempty(params: dict, key: str) -> bool:
     if encoded not in (None, ""):
         try:
             selected = json.loads(encoded) if isinstance(encoded, str) else encoded
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             if key != "targets":
                 return False
             selected = params.get(key)
@@ -685,7 +685,7 @@ def _raw_ground_list_count(params: dict, key: str) -> int:
     if encoded not in (None, ""):
         try:
             selected = json.loads(encoded) if isinstance(encoded, str) else encoded
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             if key != "targets":
                 return 0
             selected = params.get(key)
@@ -722,7 +722,7 @@ def _canonicalize_cells(
             decoded = params["cells_json"]
             decoded = json.loads(decoded) if isinstance(decoded, str) else decoded
             sources.append([] if decoded is None else decoded)
-        except (TypeError, ValueError, json.JSONDecodeError):
+        except (TypeError, ValueError, RecursionError, json.JSONDecodeError):
             errors.append("invalid_cells_json")
             return [], False, []
     if "cells" in params:
@@ -899,7 +899,7 @@ def _canonicalize_targets(params: dict, errors: list[str]) -> list[dict]:
         try:
             decoded = params["targets_json"]
             decoded = json.loads(decoded) if isinstance(decoded, str) else decoded
-        except (TypeError, ValueError, json.JSONDecodeError):
+        except (TypeError, ValueError, RecursionError, json.JSONDecodeError):
             errors.append("invalid_targets_json")
         else:
             if isinstance(decoded, list):
@@ -1105,7 +1105,7 @@ def _parse_rf_params(
                  and params["freq_reuse_factor"] is None
                  else params.get("freq_reuse_factor", 3)),
             dual_pol=params.get("dual_pol", False),
-            single_card=str(params.get("beam_mode", "single")).lower() != "multiple",
+            single_card=str(params.get("beam_mode", "single")).strip().lower() != "multiple",
         )
         b1_error_entries.extend(lattice_entries)
         b1_errors.extend(entry["code"] for entry in lattice_entries)
@@ -1202,7 +1202,7 @@ def _parse_rf_params(
     if (pointing_mode == "earth_fixed" and not targets and not raw_cells_nonempty
             and "conflicting_targets_sources" not in earth_fixed_errors
             and "conflicting_cells_sources" not in b1_errors
-            and not (params.get("beam_mode") == "multiple" and raw_targets_nonempty)):
+            and not (str(params.get("beam_mode", "single")).strip().lower() == "multiple" and raw_targets_nonempty)):
         earth_fixed_errors.append("earth_fixed_targets_required")
     if pointing_mode == "earth_fixed" and antenna_model == "phased_array":
         earth_fixed_errors.append("earth_fixed_phased_array_unsupported")
@@ -1315,7 +1315,9 @@ def _parse_rf_params(
         "min_elevation_deg": min_elevation_deg,
         "pointing_mode": pointing_mode,
         "_pointing_mode_error": pointing_error,
-        "beam_mode": params.get("beam_mode"),
+        "beam_mode": (params["beam_mode"].strip().lower()
+                      if isinstance(params.get("beam_mode"), str)
+                      else params.get("beam_mode")),
         "beams": params.get("beams"),
         "freq_reuse_factor": params.get("freq_reuse_factor"),
         "_raw_freq_reuse_factor_present": "freq_reuse_factor" in params,

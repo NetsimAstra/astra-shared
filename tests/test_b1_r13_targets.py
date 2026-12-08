@@ -84,3 +84,28 @@ def test_cells_source_precedence_is_unchanged():
                               ("5", ["conflicting_cells_sources", "cells_not_list"])]:
         _, codes, _ = result(cells_json=encoded, cells=[cell])
         assert codes == expected
+
+
+@pytest.mark.parametrize("fields", [
+    {"targets": []}, {"targets": None},
+    {"targets_json": "[]"}, {"targets_json": None}, {},
+])
+def test_empty_targets_coverage_uses_cells_entry(fields):
+    _, codes, entries = result(beam_mode="multiple", **fields)
+    assert codes == ["cells_required"]
+    assert entries[0]["message"] == (
+        "cells: the earth_fixed mode needs at least one cell, and the cell list is empty. "
+        "Add a cell to the list."
+    )
+
+
+def test_nonempty_targets_coverage_has_no_empty_cells_entry():
+    _, codes, _ = result(targets=[TARGET])
+    assert "cells_required" not in codes
+
+
+def test_empty_targets_point_keeps_target_refusal():
+    rf = parse_rf_params({**BASE, "targets": []}, collect_errors=True)
+    entries = validation_entries_for_codes(rf, validate_earth_fixed_request(rf, analysis_mode="point"))
+    assert "earth_fixed_targets_required" in [entry["code"] for entry in entries]
+    assert "cells_required" not in [entry["code"] for entry in entries]

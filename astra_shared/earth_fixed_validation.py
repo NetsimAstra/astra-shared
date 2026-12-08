@@ -75,6 +75,11 @@ def earth_fixed_beams_mode(rf_params: dict | None) -> bool:
     )
 
 
+def _normalized_beam_mode(rf_params: dict) -> object:
+    raw = rf_params.get("beam_mode")
+    return raw.strip().lower() if isinstance(raw, str) else raw
+
+
 def occupied_cell_group_count(rf_params: dict | None) -> int:
     """Count frequency groups occupied by valid Cells for the PFD reference row.
 
@@ -86,7 +91,7 @@ def occupied_cell_group_count(rf_params: dict | None) -> int:
     cells = rf.get("cells")
     if not isinstance(cells, list):
         return 0
-    single_card = rf.get("beam_mode") != "multiple"
+    single_card = _normalized_beam_mode(rf) != "multiple"
     n_f = 1 if single_card else rf.get("freq_reuse_factor", 3)
     if n_f is None and not rf.get("_raw_freq_reuse_factor_present"):
         n_f = 3
@@ -95,6 +100,7 @@ def occupied_cell_group_count(rf_params: dict | None) -> int:
         or not isinstance(n_f, (int, float))
         or not math.isfinite(n_f)
         or int(n_f) != n_f
+        or not 1 <= n_f <= 8
     ):
         return 0
     groups: set[int] = set()
@@ -802,8 +808,8 @@ def _render_validation_message(template: str, context: dict) -> str:
         "Nf": context.get("n_f", "?"),
         "count": _display_count(context.get("count", context.get("value", "?"))),
         "n": occurrence.get("cell_index", context.get("n", "?")),
-        "rows": context.get("rows", "?"),
-        "columns": context.get("columns", "?"),
+        "rows": _display_count(context.get("rows", "?")),
+        "columns": _display_count(context.get("columns", "?")),
         "lat": context.get("lat", "?"),
         "range": context.get("range", "the accepted range"),
         "mode": context.get("mode", "earth_fixed"),
@@ -897,7 +903,7 @@ def validation_entries_for_codes(rf_params: dict, codes: list[str]) -> list[dict
                     )
                 }
             elif code == "cells_required" and not context:
-                context = {"mode": "Coverage"}
+                context = {"mode": rf_params.get("pointing_mode", "nadir")}
             if code == "cells_require_earth_fixed":
                 context = {
                     **context,
@@ -913,7 +919,7 @@ def validation_entries_for_codes(rf_params: dict, codes: list[str]) -> list[dict
             row_order = _B1_TABLE_ORDER.get(code, 0)
             if (
                 code == "tx_power_dbw_invalid"
-                and rf_params.get("beam_mode") != "multiple"
+                and _normalized_beam_mode(rf_params) != "multiple"
             ):
                 row_order = 0  # Single keeps the pre-B1 refusal order.
             ordered.append((row_order, ordinal, detail))
@@ -1018,7 +1024,7 @@ def validate_b1_beam_entries(rf_params: dict) -> list[dict]:
     """Return one colour and one bandwidth entry per forbidden beam row."""
     if not (
         rf_params.get("pointing_mode") == "earth_fixed"
-        and rf_params.get("beam_mode") == "multiple"
+        and _normalized_beam_mode(rf_params) == "multiple"
     ):
         return []
     beams = rf_params.get("beams")
@@ -1068,7 +1074,9 @@ def _comparable_beam_number(value: object, lower: str, upper: str) -> Decimal | 
 def _resolved_beam_gain(beam: dict, rf_params: dict) -> Decimal | None:
     peak = beam.get("pattern_peak_gain_dbi")
     if peak is not None:
-        return _comparable_beam_number(peak, "-1000", "100")
+        comparable_peak = _comparable_beam_number(peak, "-1000", "100")
+        if comparable_peak is not None:
+            return comparable_peak
     minimum = "10" if rf_params.get("antenna_model") == "itu_s672" else "-10"
     return _comparable_beam_number(
         beam.get("max_gain_dbi", rf_params.get("max_gain_dbi")), minimum, "60"
@@ -1121,7 +1129,7 @@ def validate_b1_cell_entries(rf_params: dict) -> list[dict]:
     if not isinstance(cells, list):
         return entries
 
-    multiple_card = rf_params.get("beam_mode") == "multiple"
+    multiple_card = _normalized_beam_mode(rf_params) == "multiple"
     n_f = rf_params.get("freq_reuse_factor")
     if n_f is None and not rf_params.get("_raw_freq_reuse_factor_present"):
         n_f = 3
@@ -1276,7 +1284,7 @@ def validate_earth_fixed_request(
         errors.append("earth_fixed_targets_and_cells")
     elif (
         list_kind == "targets"
-        and rf_params.get("beam_mode") == "multiple"
+        and _normalized_beam_mode(rf_params) == "multiple"
         and "cells_not_list" not in errors
         and "invalid_cells_json" not in errors
     ):
@@ -1312,9 +1320,9 @@ def validate_earth_fixed_request(
     if list_kind == "cells" and analysis_mode in {"point", "rf_log", "point_bulk"}:
         errors.append("cells_point_analysis_unsupported")
     has_malformed_cells = any(code in _MALFORMED_CELL_CODES for code in errors)
-    if (analysis_mode == "coverage" or has_malformed_cells) and not rf_params.get(
-        "_raw_targets_source_present"
-    ):
+    has_targets = earth_fixed_list_kind(rf_params) in {"targets", "both"}
+    bad_targets = any(code.startswith("target_") or code in {"targets_not_list", "invalid_targets_json"} for code in errors)
+    if (analysis_mode == "coverage" or has_malformed_cells) and not has_targets and not bad_targets:
         # The parser retains its legacy empty-target code for compatibility;
         # the Coverage boundary renders the one Cells empty-set row instead.
         errors = [
@@ -1330,8 +1338,7 @@ def validate_earth_fixed_request(
     ):
         errors.append(
             "cells_required"
-            if analysis_mode == "coverage"
-            and not rf_params.get("_raw_targets_source_present")
+            if analysis_mode == "coverage" and not has_targets and not bad_targets
             else "earth_fixed_targets_required"
         )
     if list_kind == "cells" and rf_params.get("assignment_rule") != "highest_elevation":
