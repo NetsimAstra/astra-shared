@@ -47,10 +47,37 @@ def test_default_single_card_occupies_only_group_one(mode):
 
 
 def test_boolean_group_does_not_merge_with_valid_group():
-    assert occupied_cell_group_count(
-        {"beam_mode": "multiple", "freq_reuse_factor": 3,
-         "cells": [cell(True), cell(2)]}
-    ) == 1
+    assert (
+        occupied_cell_group_count(
+            {
+                "beam_mode": "multiple",
+                "freq_reuse_factor": 3,
+                "cells": [cell(True), cell(2)],
+            }
+        )
+        == 1
+    )
+
+
+def test_group_above_reuse_factor_does_not_inflate_occupied_count():
+    assert (
+        occupied_cell_group_count(
+            {
+                "beam_mode": "multiple",
+                "freq_reuse_factor": 2,
+                "cells": [cell(1), cell(3)],
+            }
+        )
+        == 1
+    )
+
+
+def test_absent_reuse_factor_defaults_to_three_but_explicit_null_does_not():
+    rf = {"beam_mode": "multiple", "freq_reuse_factor": None, "cells": [cell(2)]}
+    assert occupied_cell_group_count(rf) == 1
+    assert (
+        occupied_cell_group_count({**rf, "_raw_freq_reuse_factor_present": True}) == 0
+    )
 
 
 def test_malformed_list_does_not_claim_a_group():

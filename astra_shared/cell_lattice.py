@@ -65,14 +65,15 @@ def _require_finite_number(
     return result
 
 
-def _require_integer(
-    value: object, field: str, *, maximum: int | None = None
-) -> int:
+def _require_integer(value: object, field: str, *, maximum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise CellLatticeError("cell_lattice_input_invalid", field, value)
-    if not _is_finite_number(value) or value < 1 or (
-        maximum is not None and value > maximum
-    ) or int(value) != value:
+    if (
+        not _is_finite_number(value)
+        or value < 1
+        or (maximum is not None and value > maximum)
+        or int(value) != value
+    ):
         raise CellLatticeError("cell_lattice_input_invalid", field, value)
     return int(value)
 
@@ -120,36 +121,84 @@ def validate_cell_lattice_inputs(
 
     lat_valid = _is_finite_number(raw_lat)
     lon_valid = _is_finite_number(raw_lon)
-    diameter_valid = _is_finite_number(raw_diameter) and 0 < float(raw_diameter) <= 10_000
+    diameter_valid = (
+        _is_finite_number(raw_diameter) and 0 < float(raw_diameter) <= 10_000
+    )
+
     def valid_dimension(value: object) -> bool:
         return (
-            _is_finite_number(value)
-            and 1 <= value <= MAX_CELLS
-            and int(value) == value
+            _is_finite_number(value) and 1 <= value <= MAX_CELLS and int(value) == value
         )
 
     rows_valid = valid_dimension(raw_rows)
     columns_valid = valid_dimension(raw_columns)
     # Independent derived rows still run when a dimension exceeds its own cap.
     # They only need whole, positive, finite operands.
-    rows_computable = _is_finite_number(raw_rows) and raw_rows >= 1 and int(raw_rows) == raw_rows
-    columns_computable = _is_finite_number(raw_columns) and raw_columns >= 1 and int(raw_columns) == raw_columns
+    rows_computable = (
+        _is_finite_number(raw_rows) and raw_rows >= 1 and int(raw_rows) == raw_rows
+    )
+    columns_computable = (
+        _is_finite_number(raw_columns)
+        and raw_columns >= 1
+        and int(raw_columns) == raw_columns
+    )
     diameter_computable = _is_finite_number(raw_diameter) and raw_diameter > 0
 
     if lat_valid and abs(float(raw_lat)) > 80:
-        centre.append(entry("cell_lattice_centre_lat_out_of_range", "centre_lat", raw_lat))
+        centre.append(
+            entry("cell_lattice_centre_lat_out_of_range", "centre_lat", raw_lat)
+        )
     elif not lat_valid:
-        invalid.append(entry("cell_lattice_input_invalid", "centre_lat", raw_lat, range="a finite number from -80 to 80"))
+        invalid.append(
+            entry(
+                "cell_lattice_input_invalid",
+                "centre_lat",
+                raw_lat,
+                range="a finite number from -80 to 80",
+            )
+        )
     if not lon_valid or not -180 <= float(raw_lon) <= 180:
-        invalid.append(entry("cell_lattice_input_invalid", "centre_lon", raw_lon, range="a finite number from -180 to 180"))
+        invalid.append(
+            entry(
+                "cell_lattice_input_invalid",
+                "centre_lon",
+                raw_lon,
+                range="a finite number from -180 to 180",
+            )
+        )
     if not diameter_valid:
-        invalid.append(entry("cell_lattice_input_invalid", "cell_diameter_km", raw_diameter, range="a finite number above 0 and at most 10000"))
+        invalid.append(
+            entry(
+                "cell_lattice_input_invalid",
+                "cell_diameter_km",
+                raw_diameter,
+                range="a finite number above 0 and at most 10000",
+            )
+        )
     if not rows_valid:
-        invalid.append(entry("cell_lattice_input_invalid", "rows", raw_rows, range="a whole number from 1 to 1000"))
+        invalid.append(
+            entry(
+                "cell_lattice_input_invalid",
+                "rows",
+                raw_rows,
+                range="a whole number from 1 to 1000",
+            )
+        )
     if not columns_valid:
-        invalid.append(entry("cell_lattice_input_invalid", "columns", raw_columns, range="a whole number from 1 to 1000"))
+        invalid.append(
+            entry(
+                "cell_lattice_input_invalid",
+                "columns",
+                raw_columns,
+                range="a whole number from 1 to 1000",
+            )
+        )
 
-    cell_count = int(raw_rows) * int(raw_columns) if rows_computable and columns_computable else None
+    cell_count = (
+        int(raw_rows) * int(raw_columns)
+        if rows_computable and columns_computable
+        else None
+    )
     if cell_count is not None and cell_count > MAX_CELLS:
         count.append(
             entry(
@@ -164,14 +213,31 @@ def validate_cell_lattice_inputs(
 
     if lat_valid and diameter_computable and rows_computable:
         lat0 = math.radians(float(raw_lat))
-        curvature = 1.0 - WGS84_ECCENTRICITY_SQUARED * math.sin(lat0) ** 2
-        radius_m = WGS84_SEMI_MAJOR_M * (1.0 - WGS84_ECCENTRICITY_SQUARED) / (curvature ** 1.5)
-        row_step = math.degrees((math.sqrt(3.0) / 2.0) * float(raw_diameter) * 1_000 / radius_m)
-        offset = (raw_rows - 1) * row_step / 2.0
+        sin_lat = math.sin(lat0)
+        curvature = 1.0 - WGS84_ECCENTRICITY_SQUARED * sin_lat * sin_lat
+        radius_m = (
+            WGS84_SEMI_MAJOR_M * (1.0 - WGS84_ECCENTRICITY_SQUARED) / (curvature**1.5)
+        )
+        # Match generate_cell_lattice: multiply the row offset in radians
+        # before converting to degrees. For a single row the offset is zero
+        # even when an independently invalid diameter overflows in metres.
+        diameter_m = float(raw_diameter) * 1_000.0
+        row_step_rad = (math.sqrt(3.0) / 2.0) * diameter_m / radius_m
+        offset = (
+            0.0
+            if raw_rows == 1
+            else math.degrees(((raw_rows - 1) / 2.0) * row_step_rad)
+        )
         outer_lat = float(raw_lat) + math.copysign(offset, float(raw_lat) or 1.0)
         if abs(outer_lat) > 90:
-            display_lat = round(outer_lat, 2) if math.isfinite(outer_lat) else "infinite"
-            outer.append(entry("cell_lattice_row_out_of_range", "rows", raw_rows, lat=display_lat))
+            display_lat = (
+                round(outer_lat, 2) if math.isfinite(outer_lat) else "infinite"
+            )
+            outer.append(
+                entry(
+                    "cell_lattice_row_out_of_range", "rows", raw_rows, lat=display_lat
+                )
+            )
 
     if not single_card:
         colours_valid = valid_dimension(raw_colours) and raw_colours <= 4
@@ -179,12 +245,18 @@ def validate_cell_lattice_inputs(
         nf_valid = valid_dimension(n_f) and n_f <= 8
         accepted_shape = colours_valid and raw_colours in {1, 3, 4}
         pair_valid = (
-            raw_colours <= n_f or (raw_colours == 4 and n_f == 2 and dual_pol is True)
-        ) if accepted_shape and nf_valid else True
-        if not accepted_shape or (nf_valid and not pair_valid
-                                  and not (raw_colours == 4 and n_f == 2
-                                           and not isinstance(dual_pol, bool))):
-            colours_errors.append(entry("cell_lattice_colours_invalid", "colours", raw_colours, n_f=n_f))
+            (raw_colours <= n_f or (raw_colours == 4 and n_f == 2 and dual_pol is True))
+            if accepted_shape and nf_valid
+            else True
+        )
+        if not accepted_shape or (
+            nf_valid
+            and not pair_valid
+            and not (raw_colours == 4 and n_f == 2 and not isinstance(dual_pol, bool))
+        ):
+            colours_errors.append(
+                entry("cell_lattice_colours_invalid", "colours", raw_colours, n_f=n_f)
+            )
 
     return centre + outer + count + invalid + colours_errors
 
@@ -220,7 +292,9 @@ def default_cell_lattice_colours(
     return 1
 
 
-def _validate_colour_plan(colours: object, n_f: object, dual_pol: object) -> tuple[int, int, bool]:
+def _validate_colour_plan(
+    colours: object, n_f: object, dual_pol: object
+) -> tuple[int, int, bool]:
     colours_i = _require_integer(colours, "colours", maximum=4)
     n_f_i = _require_integer(n_f, "n_f", maximum=8)
     if not isinstance(dual_pol, bool):
@@ -292,34 +366,25 @@ def generate_cell_lattice(
     curvature = 1.0 - WGS84_ECCENTRICITY_SQUARED * sin_lat * sin_lat
     radius_n_m = WGS84_SEMI_MAJOR_M / math.sqrt(curvature)
     radius_m_m = (
-        WGS84_SEMI_MAJOR_M
-        * (1.0 - WGS84_ECCENTRICITY_SQUARED)
-        / (curvature ** 1.5)
+        WGS84_SEMI_MAJOR_M * (1.0 - WGS84_ECCENTRICITY_SQUARED) / (curvature**1.5)
     )
     diameter_m = diameter_km * 1_000.0
     row_step_rad = (math.sqrt(3.0) / 2.0) * diameter_m / radius_m_m
     column_step_rad = diameter_m / (radius_n_m * math.cos(lat0_rad))
 
     row_latitudes = [
-        lat0_deg
-        + math.degrees((row - (row_count - 1) / 2.0) * row_step_rad)
+        lat0_deg + math.degrees((row - (row_count - 1) / 2.0) * row_step_rad)
         for row in range(row_count)
     ]
     outer_latitude = max(row_latitudes, key=lambda value: abs(value))
     if abs(outer_latitude) > 90.0:
-        raise CellLatticeError(
-            "cell_lattice_row_out_of_range", "rows", outer_latitude
-        )
+        raise CellLatticeError("cell_lattice_row_out_of_range", "rows", outer_latitude)
 
     cells: list[dict] = []
     for row, latitude in enumerate(row_latitudes):
         for column in range(column_count):
             longitude = lon0_deg + math.degrees(
-                (
-                    column
-                    - (column_count - 1) / 2.0
-                    + (0.5 if row % 2 else 0.0)
-                )
+                (column - (column_count - 1) / 2.0 + (0.5 if row % 2 else 0.0))
                 * column_step_rad
             )
             longitude = _round_half_away_from_zero(_wrap_longitude(longitude))

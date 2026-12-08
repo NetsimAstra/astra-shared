@@ -53,19 +53,39 @@ def test_worked_example_geometry_offset_labels_and_colours():
     }
     assert cells[8]["lon"] == pytest.approx(-2.425451, abs=1e-5)
     assert [cell["freq_group"] for cell in cells[:16]] == [
-        1, 2, 1, 2, 1, 2, 1, 2,
-        3, 4, 3, 4, 3, 4, 3, 4,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2,
+        3,
+        4,
+        3,
+        4,
+        3,
+        4,
+        3,
+        4,
     ]
 
 
 def test_dual_polarization_maps_four_colours_to_two_groups():
     cells = generate(rows=1, columns=4, n_f=2, dual_pol=True)
     assert [(c["freq_group"], c["pol"]) for c in cells] == [
-        (1, "A"), (2, "A"), (1, "A"), (2, "A")
+        (1, "A"),
+        (2, "A"),
+        (1, "A"),
+        (2, "A"),
     ]
     cells = generate(rows=2, columns=2, n_f=2, dual_pol=True)
     assert {(c["freq_group"], c["pol"]) for c in cells} == {
-        (1, "A"), (2, "A"), (1, "B"), (2, "B")
+        (1, "A"),
+        (2, "A"),
+        (1, "B"),
+        (2, "B"),
     }
 
 
@@ -82,11 +102,19 @@ def test_exact_cell_cap_and_label_after_c99():
     assert len(cells) == 1000
     assert cells[99]["label"] == "C100"
     assert cells[-1]["label"] == "C1000"
-    assert [(cell["freq_group"], cell["pol"]) for cell in
-            generate(rows=2, columns=4, n_f=2, dual_pol=True)[:8]] == [
-                (1, "A"), (2, "A"), (1, "A"), (2, "A"),
-                (1, "B"), (2, "B"), (1, "B"), (2, "B"),
-            ]
+    assert [
+        (cell["freq_group"], cell["pol"])
+        for cell in generate(rows=2, columns=4, n_f=2, dual_pol=True)[:8]
+    ] == [
+        (1, "A"),
+        (2, "A"),
+        (1, "A"),
+        (2, "A"),
+        (1, "B"),
+        (2, "B"),
+        (1, "B"),
+        (2, "B"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -102,9 +130,7 @@ def test_exact_cell_cap_and_label_after_c99():
 )
 def test_default_colour_count(n_f, dual_pol, single_card, expected):
     assert (
-        default_cell_lattice_colours(
-            n_f, dual_pol=dual_pol, single_card=single_card
-        )
+        default_cell_lattice_colours(n_f, dual_pol=dual_pol, single_card=single_card)
         == expected
     )
 
@@ -155,12 +181,16 @@ def test_whole_float_and_dimension_bounds():
 
 
 def test_parity_fixture_patterns_labels_and_refusals():
-    fixture = json.loads((Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json").read_text())
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json").read_text()
+    )
     for case in fixture["pattern_cases"]:
         cells = generate_cell_lattice(**case["input"])
         assert [c["freq_group"] for c in cells] == case["groups"], case["name"]
         assert [c["pol"] for c in cells] == case["senses"], case["name"]
-        assert [c["label"] for c in cells] == [f"C{i:02d}" for i in range(1, len(cells)+1)]
+        assert [c["label"] for c in cells] == [
+            f"C{i:02d}" for i in range(1, len(cells) + 1)
+        ]
     for case in fixture["refusals"]:
         with pytest.raises(CellLatticeError) as caught:
             generate_cell_lattice(**case["input"])
@@ -169,30 +199,100 @@ def test_parity_fixture_patterns_labels_and_refusals():
 
 def test_validator_accepts_exact_cap_and_rejects_above():
     from astra_shared.cell_lattice import validate_cell_lattice_inputs
-    lattice = dict(centre_lat=0, centre_lon=0, cell_diameter_km=0.001,
-                   rows=25, columns=40, colours=3)
+
+    lattice = dict(
+        centre_lat=0,
+        centre_lon=0,
+        cell_diameter_km=0.001,
+        rows=25,
+        columns=40,
+        colours=3,
+    )
     assert validate_cell_lattice_inputs(lattice, n_f=3) == []
-    codes = [e["code"] for e in validate_cell_lattice_inputs(dict(lattice, columns=41), n_f=3)]
+    codes = [
+        e["code"]
+        for e in validate_cell_lattice_inputs(dict(lattice, columns=41), n_f=3)
+    ]
     assert "cell_lattice_too_many" in codes
 
 
-@pytest.mark.parametrize("before,after", [
-    ("cell_count > MAX_CELLS", "cell_count >= MAX_CELLS"),
-    ("((column - row // 2 - row) % 3)", "((column - row) % 3)"),
-    ('return colour - 2, "B"', 'return 5 - colour, "B"'),
-])
+@pytest.mark.parametrize(
+    "rows,diameter",
+    [
+        (10, 857.6521887304124),
+        (28, 285.8840629101375),
+    ],
+)
+def test_validator_and_generator_agree_at_pole_boundary(rows, diameter):
+    from astra_shared.cell_lattice import validate_cell_lattice_inputs
+
+    lattice = dict(
+        centre_lat=60,
+        centre_lon=0,
+        cell_diameter_km=diameter,
+        rows=rows,
+        columns=1,
+        colours=1,
+    )
+    refused_by_validator = any(
+        item["code"] == "cell_lattice_row_out_of_range"
+        for item in validate_cell_lattice_inputs(lattice, n_f=3)
+    )
+    try:
+        generate_cell_lattice(**lattice, n_f=3)
+    except CellLatticeError as exc:
+        refused_by_generator = exc.code == "cell_lattice_row_out_of_range"
+    else:
+        refused_by_generator = False
+    assert refused_by_validator == refused_by_generator
+
+
+def test_one_row_outer_latitude_survives_independent_diameter_overflow():
+    from astra_shared.cell_lattice import validate_cell_lattice_inputs
+
+    lattice = dict(
+        centre_lat=92,
+        centre_lon=0,
+        cell_diameter_km=1e308,
+        rows=1,
+        columns=1,
+        colours=1,
+    )
+    codes = [item["code"] for item in validate_cell_lattice_inputs(lattice, n_f=3)]
+    assert "cell_lattice_input_invalid" in codes
+    assert "cell_lattice_row_out_of_range" in codes
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("cell_count > MAX_CELLS", "cell_count >= MAX_CELLS"),
+        ("((column - row // 2 - row) % 3)", "((column - row) % 3)"),
+        ('return colour - 2, "B"', 'return 5 - colour, "B"'),
+    ],
+)
 def test_review_lattice_mutants_are_detected(before, after):
     import astra_shared.cell_lattice as lattice
+
     source = Path(lattice.__file__).read_text()
     assert before in source
     mutated = {}
     exec(compile(source.replace(before, after, 1), "mutated_lattice", "exec"), mutated)
-    fixture = json.loads((Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json").read_text())
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "b1_cell_lattice_cases.json").read_text()
+    )
     detected = False
     for case in fixture["pattern_cases"]:
         cells = mutated["generate_cell_lattice"](**case["input"])
         detected |= [c["freq_group"] for c in cells] != case["groups"]
         detected |= [c["pol"] for c in cells] != case["senses"]
-    exact_cap = dict(centre_lat=0, centre_lon=0, cell_diameter_km=0.001, rows=25, columns=40, colours=3)
+    exact_cap = dict(
+        centre_lat=0,
+        centre_lon=0,
+        cell_diameter_km=0.001,
+        rows=25,
+        columns=40,
+        colours=3,
+    )
     detected |= bool(mutated["validate_cell_lattice_inputs"](exact_cap, n_f=3))
     assert detected, (before, after)
