@@ -308,6 +308,27 @@
   ],
   "spot_checks": [
     {
+      "name": "negative_180_wraps_to_positive_180",
+      "input": {
+        "centre_lat": 0,
+        "centre_lon": -180,
+        "cell_diameter_km": 90,
+        "rows": 1,
+        "columns": 3,
+        "colours": 1,
+        "n_f": 1,
+        "dual_pol": false
+      },
+      "index": 1,
+      "expected": {
+        "label": "C02",
+        "lat": 0.0,
+        "lon": 180.0,
+        "freq_group": 1,
+        "pol": "A"
+      }
+    },
+    {
       "name": "computed_longitude_below_manufactured_tie",
       "input": {
         "centre_lat": -68.4,

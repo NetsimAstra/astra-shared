@@ -35,10 +35,35 @@ def test_earth_fixed_list_kind_table(rf, expected):
     ("rf", "expected"),
     [
         ({"pointing_mode": "earth_fixed", "beam_mode": "multiple", "cells": []}, True),
-        ({"pointing_mode": "earth_fixed", "beam_mode": "multiple", "targets": [TARGET]}, True),
-        ({"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": [CELL]}, True),
-        ({"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": [CELL], "targets": [TARGET]}, False),
+        (
+            {
+                "pointing_mode": "earth_fixed",
+                "beam_mode": "multiple",
+                "targets": [TARGET],
+            },
+            True,
+        ),
+        (
+            {"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": [CELL]},
+            True,
+        ),
+        (
+            {
+                "pointing_mode": "earth_fixed",
+                "beam_mode": "single",
+                "cells": [CELL],
+                "targets": [TARGET],
+            },
+            False,
+        ),
         ({"pointing_mode": "earth_fixed", "beam_mode": "single", "cells": []}, False),
+        ({"pointing_mode": "earth_fixed", "cells": [CELL]}, True),
+        ({"pointing_mode": "earth_fixed", "beam_mode": None, "cells": [CELL]}, True),
+        ({"pointing_mode": "earth_fixed", "beam_mode": "Multiple", "cells": []}, True),
+        (
+            {"pointing_mode": "earth_fixed", "beam_mode": " multiple ", "cells": []},
+            True,
+        ),
         ({"pointing_mode": "nadir", "beam_mode": "multiple", "cells": [CELL]}, False),
     ],
 )
@@ -237,9 +262,7 @@ def test_occurrence_entries_keep_two_cells_that_fail_the_same_rule():
     assert [entry["occurrence"]["cell_index"] for entry in entries] == [1, 2]
 
     envelope = request_validation_error_envelope(entries)
-    assert [
-        entry["occurrence"]["cell_index"] for entry in envelope["errors"]
-    ] == [1, 2]
+    assert [entry["occurrence"]["cell_index"] for entry in envelope["errors"]] == [1, 2]
 
 
 def test_footprint_precedes_s465_and_hides_empty_cells():

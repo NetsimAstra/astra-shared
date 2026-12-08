@@ -59,10 +59,16 @@ def earth_fixed_beams_mode(rf_params: dict | None) -> bool:
     rf = rf_params or {}
     if rf.get("pointing_mode") != "earth_fixed":
         return False
-    if rf.get("beam_mode") == "multiple":
+    raw_mode = rf.get("beam_mode")
+    mode = (
+        raw_mode.strip().lower()
+        if isinstance(raw_mode, str)
+        else ("single" if raw_mode is None else raw_mode)
+    )
+    if mode == "multiple":
         return True
     return (
-        rf.get("beam_mode") == "single"
+        mode == "single"
         and isinstance(rf.get("cells"), list)
         and bool(rf["cells"])
         and not (isinstance(rf.get("targets"), list) and rf["targets"])
@@ -775,6 +781,11 @@ def _display_value(value) -> str:
         return "integer too large to display"
 
 
+def _display_count(value) -> str:
+    shown = _display_value(value)
+    return shown if len(shown) <= 32 else f"{shown[:32]}…"
+
+
 def _render_validation_message(template: str, context: dict) -> str:
     occurrence = context.get("occurrence", {})
     replacements = {
@@ -789,7 +800,7 @@ def _render_validation_message(template: str, context: dict) -> str:
         ),
         "value": _display_value(context.get("value")),
         "Nf": context.get("n_f", "?"),
-        "count": context.get("count", context.get("value", "?")),
+        "count": _display_count(context.get("count", context.get("value", "?"))),
         "n": occurrence.get("cell_index", context.get("n", "?")),
         "rows": context.get("rows", "?"),
         "columns": context.get("columns", "?"),

@@ -263,6 +263,37 @@ def test_one_row_outer_latitude_survives_independent_diameter_overflow():
     assert "cell_lattice_row_out_of_range" in codes
 
 
+@pytest.mark.parametrize("colours", [0, 5])
+def test_generator_and_validator_use_same_colour_error(colours):
+    from astra_shared.cell_lattice import validate_cell_lattice_inputs
+
+    lattice = dict(
+        centre_lat=0,
+        centre_lon=0,
+        cell_diameter_km=1,
+        rows=1,
+        columns=1,
+        colours=colours,
+    )
+    assert "cell_lattice_colours_invalid" in [
+        item["code"] for item in validate_cell_lattice_inputs(lattice, n_f=3)
+    ]
+    with pytest.raises(CellLatticeError) as caught:
+        generate_cell_lattice(**lattice, n_f=3)
+    assert caught.value.code == "cell_lattice_colours_invalid"
+
+
+def test_extreme_cell_count_message_is_bounded():
+    from astra_shared.earth_fixed_validation import validation_error_detail
+
+    detail = validation_error_detail(
+        "cell_lattice_too_many",
+        {"rows": 1e300, "columns": 1e300, "count": 10**600},
+    )
+    assert "…" in detail["message"]
+    assert len(detail["message"]) < 200
+
+
 @pytest.mark.parametrize(
     "before,after",
     [

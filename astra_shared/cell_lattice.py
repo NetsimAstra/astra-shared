@@ -295,7 +295,12 @@ def default_cell_lattice_colours(
 def _validate_colour_plan(
     colours: object, n_f: object, dual_pol: object
 ) -> tuple[int, int, bool]:
-    colours_i = _require_integer(colours, "colours", maximum=4)
+    try:
+        colours_i = _require_integer(colours, "colours", maximum=4)
+    except CellLatticeError as exc:
+        raise CellLatticeError(
+            "cell_lattice_colours_invalid", "colours", colours
+        ) from exc
     n_f_i = _require_integer(n_f, "n_f", maximum=8)
     if not isinstance(dual_pol, bool):
         raise CellLatticeError("cell_lattice_colours_invalid", "dual_pol", dual_pol)
