@@ -37,6 +37,31 @@ def test_validation_error_has_stable_codes_and_request_envelope():
     assert envelope["errors"][0]["category"] == "request"
 
 
+def test_occurrence_entries_survive_exception_and_render_exact_context():
+    entries = [
+        {
+            "code": "cell_coordinate_invalid",
+            "occurrence": {"cell_index": 1, "key": "lat"},
+            "label": "C1",
+            "value": "x",
+        },
+        {
+            "code": "cell_coordinate_invalid",
+            "occurrence": {"cell_index": 2, "key": "lat"},
+            "label": "C2",
+            "value": None,
+        },
+    ]
+    exc = EarthFixedValidationError(entries)
+    assert exc.codes == ["cell_coordinate_invalid", "cell_coordinate_invalid"]
+    envelope = request_validation_error_envelope(exc.entries)
+    assert [item["occurrence"]["cell_index"] for item in envelope["errors"]] == [1, 2]
+    assert envelope["errors"][0]["message"] == (
+        "C1: lat must be a number in degrees (got string). "
+        "Set lat to a number."
+    )
+
+
 def test_auto_mcs_rf_errors_identify_the_saved_rf_key():
     envelope = request_validation_error_envelope(
         ["shannon_attenuation_factor_invalid", "overhead_percent_invalid"]
