@@ -316,6 +316,10 @@ _VALIDATION_MESSAGES = {
         "beams",
         "beam <n> (<label>): bandwidth_hz is not used in Earth-fixed mode, because all beams use one bandwidth, bandwidth_mhz. Remove it.",
     ),
+    "pfd_ref_bw_above_beam_bandwidth": (
+        "bandwidth_mhz",
+        "beam <n> (<label>): bandwidth <Bb> Hz is below the PFD reference bandwidth <value> Hz. Set bandwidth_mhz to at least <mhz> MHz.",
+    ),
     "earth_fixed_beam_pattern_mismatch": (
         "beams",
         "beam <n> (<label>): in Earth-fixed beams mode each beam needs the pattern, max_gain_dbi and scan_state_deg of beam 1 in this release. Beam <n> differs in <field>. Give each beam the values of beam 1.",
@@ -676,6 +680,7 @@ for _run_only_code in (
     "pointing_mode_lattice_hold_unsupported",
     "cells_pointing_mode_missing",
     "rx_pattern_invalid",
+    "pfd_ref_bw_above_beam_bandwidth",
     "beam_hopping_invalid",
     "illumination_pattern_invalid",
     "dwell_s_invalid",
@@ -694,6 +699,7 @@ for _run_only_code in (
 # The spec's table order for B1 rows. Codes without a row retain parser order
 # ahead of these; existing Part I producers keep their own ordered list.
 _B1_TABLE_ORDER = {
+    "pfd_ref_bw_above_beam_bandwidth": 5913,
     "invalid_pointing_mode": 5921,
     "pointing_mode_lattice_hold_unsupported": 5923,
     "earth_fixed_phased_array_unsupported": 5927,
@@ -815,6 +821,8 @@ def _render_validation_message(template: str, context: dict) -> str:
         "mode": context.get("mode", "earth_fixed"),
         "targets": context.get("targets", "?"),
         "cells": context.get("cells", "?"),
+        "Bb": context.get("bb_hz", "?"),
+        "mhz": context.get("mhz", "?"),
     }
     # Substitute against the original template in one pass: a label such as
     # "C<type>" must remain literal after it replaces <label>.
@@ -876,8 +884,10 @@ def request_validation_error_envelope(codes: list[str | dict]) -> dict:
 
 def validation_entries_for_codes(rf_params: dict, codes: list[str]) -> list[dict]:
     """Build the ordered B1 refusal entries without changing legacy code APIs."""
-    candidates = validate_b1_cell_entries(rf_params) + validate_b1_beam_entries(
-        rf_params
+    candidates = (
+        validate_b1_cell_entries(rf_params)
+        + validate_b1_beam_entries(rf_params)
+        + validate_b1_pfd_reference_entries(rf_params)
     )
     by_code: dict[str, list[dict]] = {}
     for entry in candidates:
@@ -1054,6 +1064,86 @@ def validate_b1_beam_entries(rf_params: dict) -> list[dict]:
                     }
                 )
     return entries
+
+
+def _plain_decimal(value) -> str:
+    """A plain decimal with no exponent and no trailing zeros (Table 17 notes)."""
+    text = format(Decimal(str(value)).normalize(), "f")
+    return text
+
+
+def largest_pfd_reference_bandwidth_hz(rf_params: dict) -> float | None:
+    """The run's largest PFD reference bandwidth (spec Section 11.2).
+
+    A preset takes the largest reference bandwidth of its checks, not
+    pfd_ref_bw_hz, which holds the first check's (4 kHz for C-6825-7075-FSS).
+    The custom band and a run with no mask take pfd_ref_bw_hz, 1 MHz by default.
+    """
+    from astra_shared.param_parsing import PFD_LIMIT_PRESETS
+
+    band = rf_params.get("pfd_limit_band")
+    if band in PFD_LIMIT_PRESETS:
+        preset = PFD_LIMIT_PRESETS[band]
+        widths = [check.get("ref_bw_hz") for check in preset.get("conjunctive", [preset])]
+    else:
+        widths = [rf_params.get("pfd_ref_bw_hz", 1e6)]
+    numbers = [
+        float(width)
+        for width in widths
+        if isinstance(width, (int, float))
+        and not isinstance(width, bool)
+        and math.isfinite(width)
+        and width > 0
+    ]
+    return max(numbers) if numbers else None
+
+
+def validate_b1_pfd_reference_entries(rf_params: dict) -> list[dict]:
+    """MB-D68 (L5913): one entry per beam below the run's PFD reference bandwidth.
+
+    In Earth-fixed beams mode on the Multiple beams card, a beam takes the group
+    of its cell, so the distinct freq_group values of the cells count. With two
+    or more groups and compute_pfd true, one group's value referred to a wider
+    window under-reports the flux, so the run is refused before it starts. All
+    beams use one bandwidth here, bandwidth_mhz, so the action names that key.
+    """
+    if not (
+        rf_params.get("pointing_mode") == "earth_fixed"
+        and _normalized_beam_mode(rf_params) == "multiple"
+        and rf_params.get("compute_pfd") is True
+    ):
+        return []
+    cells = rf_params.get("cells")
+    beams = rf_params.get("beams")
+    if not isinstance(cells, list) or not isinstance(beams, list):
+        return []
+    if occupied_cell_group_count(rf_params) < 2:
+        return []
+    reference = largest_pfd_reference_bandwidth_hz(rf_params)
+    bandwidth = rf_params.get("bandwidth_hz")
+    if (
+        reference is None
+        or not isinstance(bandwidth, (int, float))
+        or isinstance(bandwidth, bool)
+        or not math.isfinite(bandwidth)
+        or not bandwidth < reference
+    ):
+        return []
+    shown = {
+        "value": _plain_decimal(reference),
+        "bb_hz": _plain_decimal(bandwidth),
+        "mhz": _plain_decimal(Decimal(str(reference)) / Decimal(1_000_000)),
+    }
+    return [
+        {
+            "code": "pfd_ref_bw_above_beam_bandwidth",
+            "occurrence": {"beam_index": index},
+            "label": beam.get("label", f"Beam-{index}") if isinstance(beam, dict) else f"Beam-{index}",
+            "n": index,
+            **shown,
+        }
+        for index, beam in enumerate(beams, 1)
+    ]
 
 
 def _comparable_beam_number(value: object, lower: str, upper: str) -> Decimal | None:
@@ -1343,6 +1433,10 @@ def validate_earth_fixed_request(
         )
     if list_kind == "cells" and rf_params.get("assignment_rule") != "highest_elevation":
         errors.append("assignment_rule_cells_highest_elevation_only")
+    # MB-D68 (L5913): after the Footprint return above, so a Footprint run has no check.
+    errors.extend(
+        entry["code"] for entry in validate_b1_pfd_reference_entries(rf_params)
+    )
     errors.extend(cell_codes)
     if rf_params.get("rx_pattern") == "s465":
         errors.append("rx_pattern_s465_unsupported")
