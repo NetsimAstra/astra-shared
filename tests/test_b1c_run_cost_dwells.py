@@ -93,8 +93,20 @@ def _without(raw, key):
         # No beam_hopping key: a cycle with more than one beam, none with one beam.
         (_without(_multiple(81, 20), "beam_hopping"), 5),
         (_without(_multiple(81, 1), "beam_hopping"), 1),
+        # A stored cycle wins even when the Multiple card has only one beam.
+        (_multiple(7, 1, beam_hopping="pre_scheduled"), 7),
         # The Single card is one beam: each Cell is its own dwell with a cycle.
         (_single(7, beam_mode="single", beam_hopping="pre_scheduled"), 7),
+        # A saved Multiple-card beam list is ignored after switching to Single.
+        (
+            _single(
+                7,
+                beam_mode="single",
+                beam_hopping="pre_scheduled",
+                beams=_beams(8),
+            ),
+            7,
+        ),
         (_single(7, beam_hopping="pre_scheduled"), 7),
         (_single(1000), 1),
         (_single(1000, beam_mode="single"), 1),
@@ -111,7 +123,9 @@ def _without(raw, key):
         "81x20-off",
         "81x20-no-key",
         "81x1-no-key",
+        "multiple-one-beam-stored-cycle",
         "single-7-cycle",
+        "single-stored-eight-beam-list",
         "no-mode-7-cycle",
         "no-mode-1000-no-key",
         "single-1000-no-key",
