@@ -83,7 +83,10 @@ def test_points_inside_the_tile_are_unchanged(w180_tile):
     assert lookup.class_id == INNER_CLASS
 
 
-@pytest.mark.parametrize("bbox", [None, (-180.0, 0.0, -177.0, 3.0)])
+@pytest.mark.parametrize(
+    "bbox",
+    [None, (-180.0, 0.0, -177.0, 3.0), (179.9, 0.0, 180.0, 3.0)],
+)
 def test_the_download_path_asks_for_the_w180_tile(tmp_path, monkeypatch, bbox):
     asked = []
     monkeypatch.setattr(
@@ -94,7 +97,18 @@ def test_the_download_path_asks_for_the_w180_tile(tmp_path, monkeypatch, bbox):
 
 
 @pytest.mark.parametrize(
-    ("lon", "wrapped"), [(180.0, -180.0), (-180.0, -180.0), (0.0, 0.0), (179.5, 179.5)]
+    ("lon", "wrapped"),
+    [
+        (180.0, -180.0),
+        (-180.0, -180.0),
+        (-180.00000000000003, -180.0),
+        (0.0, 0.0),
+        (179.5, 179.5),
+    ],
 )
 def test_wrap_lon(lon, wrapped):
     assert wc._wrap_lon(lon) == wrapped
+
+
+def test_one_float_step_below_minus_180_still_names_w180():
+    assert "W180" in wc.get_tile_name(1.5, -180.00000000000003)

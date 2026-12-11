@@ -245,7 +245,9 @@ def tile_overlaps_bbox(
     tile_east = tile_lon + 3
 
     # Check for non-overlap conditions
-    if tile_lon > max_lon or tile_east < min_lon:
+    # A bbox touching +180 also touches the W180 tile after longitude wrapping.
+    crosses_seam = tile_lon == -180 and min_lon <= 180.0 <= max_lon
+    if (tile_lon > max_lon or tile_east < min_lon) and not crosses_seam:
         return False
     if tile_lat > max_lat or tile_north < min_lat:
         return False
@@ -357,7 +359,9 @@ def _wrap_lon(lon: float) -> float:
     lon = float(lon)
     if -180.0 <= lon < 180.0:
         return lon
-    return ((lon + 180.0) % 360.0) - 180.0
+    wrapped = ((lon + 180.0) % 360.0) - 180.0
+    # Modulo can round the float immediately below -180 to +180.
+    return -180.0 if wrapped == 180.0 else wrapped
 
 
 def get_tile_name(lat: float, lon: float) -> str:
