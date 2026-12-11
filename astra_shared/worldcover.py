@@ -348,6 +348,18 @@ def tile_reader(tile_path: Path) -> Generator[tuple, None, None]:
             _TILE_REFS[tile_name] = max(0, _TILE_REFS.get(tile_name, 1) - 1)
 
 
+def _wrap_lon(lon: float) -> float:
+    """Longitude in [-180, 180): +180 is the same meridian as -180.
+
+    WorldCover's tiles start at W180 and end at E177, so there is no E180 tile.
+    A point at +180 is read from the W180 tile at its western edge (B1-c P2-13).
+    """
+    lon = float(lon)
+    if -180.0 <= lon < 180.0:
+        return lon
+    return ((lon + 180.0) % 360.0) - 180.0
+
+
 def get_tile_name(lat: float, lon: float) -> str:
     """
     Get the WorldCover tile filename for a given coordinate.
@@ -359,6 +371,7 @@ def get_tile_name(lat: float, lon: float) -> str:
     Returns:
         Tile filename string
     """
+    lon = _wrap_lon(lon)
     lat0 = int(math.floor(lat / 3.0) * 3)
     lon0 = int(math.floor(lon / 3.0) * 3)
     ns = "N" if lat0 >= 0 else "S"
@@ -386,7 +399,7 @@ def _coerce_lookup(lookup) -> ClutterLookup:
 def _clutter_cache_key(lat: float, lon: float) -> tuple[int, int]:
     # Existing granularity is ~111 m at the equator; acceptable for current
     # grid steps, but coarser than the 10 m raster and tracked for re-keying.
-    return int(round(lat * 1000)), int(round(lon * 1000))
+    return int(round(lat * 1000)), int(round(_wrap_lon(lon) * 1000))
 
 
 def lookup_worldcover_class(
@@ -483,6 +496,7 @@ def ensure_worldcover_tile(
     Raises:
         RuntimeError: If download fails or times out
     """
+    lon = _wrap_lon(lon)
     tile_lat = int(math.floor(lat / 3.0) * 3)
     tile_lon = int(math.floor(lon / 3.0) * 3)
 
@@ -609,6 +623,7 @@ def fetch_worldcover_class(
     if worldcover_dir is None:
         worldcover_dir = WORLDCOVER_DIR
 
+    lon = _wrap_lon(lon)
     tile_name = get_tile_name(lat, lon)
     tile_path = worldcover_dir / tile_name
 
