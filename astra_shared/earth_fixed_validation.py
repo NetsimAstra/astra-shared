@@ -92,6 +92,8 @@ def cells_run_cost_dwell_count(rf_params: dict | None) -> int:
     own row refuses the request. A request that is not a Cells run gives 1.
     """
     rf = rf_params or {}
+    if resolve_pointing_mode(rf)[1] != "earth_fixed":
+        return 1
     cells = rf.get("cells")
     if not isinstance(cells, list) or not cells:
         return 1

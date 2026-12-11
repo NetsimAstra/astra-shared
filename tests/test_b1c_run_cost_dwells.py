@@ -110,6 +110,11 @@ def _without(raw, key):
         (_single(7, beam_hopping="pre_scheduled"), 7),
         (_single(1000), 1),
         (_single(1000, beam_mode="single"), 1),
+        # A hand-built Earth-moving request with Cells has no Cells run cost.
+        (
+            _multiple(7, 1, pointing_mode="earth_moving", beam_hopping="pre_scheduled"),
+            1,
+        ),
         # An invalid beam_hopping counts as no cycle.
         (_multiple(81, 20, beam_hopping="weird"), 1),
         # Any casing the parser admits as multiple.
@@ -129,6 +134,7 @@ def _without(raw, key):
         "no-mode-7-cycle",
         "no-mode-1000-no-key",
         "single-1000-no-key",
+        "earth-moving-with-cells",
         "invalid-hopping",
         "casing",
     ],
@@ -164,6 +170,7 @@ def test_a_request_without_cells_counts_one_dwell():
 
 def test_a_hand_built_mapping_reads_the_card_in_any_casing():
     rf = {
+        "pointing_mode": "earth_fixed",
         "beam_mode": " Multiple ",
         "beam_hopping": "pre_scheduled",
         "cells": [{}] * 5,
