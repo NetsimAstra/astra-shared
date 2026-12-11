@@ -80,6 +80,33 @@ def _normalized_beam_mode(rf_params: dict) -> object:
     return raw.strip().lower() if isinstance(raw, str) else raw
 
 
+def cells_run_cost_dwell_count(rf_params: dict | None) -> int:
+    """N_dwell for the Coverage run-cost row (spec L5959, L6584-6600, MB-D64 (2)).
+
+    The largest possible dwell count of a Cells run, per satellite and timestep:
+    with a cycle, ceil(cells / beams) on the Multiple card and the number of
+    cells on the Single card (one beam); without a cycle, 1. It counts every
+    Cell of the run as parsed (from ``cells`` or ``cells_json``), reachable or
+    not. The cycle is the parsed ``beam_hopping``, which already carries
+    Shared's default (spec L11728); an invalid value counts as no cycle, as its
+    own row refuses the request. A request that is not a Cells run gives 1.
+    """
+    rf = rf_params or {}
+    cells = rf.get("cells")
+    if not isinstance(cells, list) or not cells:
+        return 1
+    errors = rf.get("parser_errors") or ()
+    if rf.get("beam_hopping") != "pre_scheduled" or "beam_hopping_invalid" in errors:
+        return 1
+    if _normalized_beam_mode(rf) != "multiple":
+        return len(cells)
+    beams = rf.get("beams")
+    n_beams = len(beams) if isinstance(beams, list) else 0
+    if n_beams < 1:
+        return 1
+    return -(-len(cells) // n_beams)
+
+
 def occupied_cell_group_count(rf_params: dict | None) -> int:
     """Count frequency groups occupied by valid Cells for the PFD reference row.
 
