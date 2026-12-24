@@ -12,6 +12,9 @@ from astra_shared.cell_deal import cell_beam_labels, cells_deal, resolve_cells_s
         ("multiple", [{"label": "A"}, {"label": "B"}], ["A", "B"]),
         ("multiple", [{}, {}], ["1", "2"]),
         ("Multiple", [{"label": "A"}, {}], ["A", "2"]),
+        (None, [], ["1"]),
+        ("", [], ["1"]),
+        (" Multiple ", [{"label": "A"}, {}], ["A", "2"]),
     ],
 )
 def test_cells_beam_labels_follow_card_and_admitted_order(mode, beams, expected):

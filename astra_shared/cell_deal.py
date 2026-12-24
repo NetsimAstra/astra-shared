@@ -6,14 +6,14 @@ from collections.abc import Mapping
 from typing import Any
 
 
-def cell_beam_labels(beams: list[dict], beam_mode: str) -> list[str]:
+def cell_beam_labels(beams: list[dict], beam_mode: str | None) -> list[str]:
     """Return the beam-label sequence used by Cells assignment records.
 
     Single-beam Cells records use the canonical label ``"1"``. Multiple-beam
     records preserve admitted beam order and use the one-based beam index when
     a beam has no ``label`` key.
     """
-    if str(beam_mode).strip().lower() == "single":
+    if str(beam_mode).strip().lower() != "multiple":
         return ["1"]
     return [str(beam.get("label", index + 1)) for index, beam in enumerate(beams)]
 
