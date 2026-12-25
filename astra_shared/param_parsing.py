@@ -1020,6 +1020,7 @@ def _parse_rf_params(
     attach_earth_fixed_errors: bool = False,
     active_beam_count: int | None = None,
     check_cell_lattice: bool = False,
+    coverage_run: bool = False,
 ) -> dict:
     """Parse RF parameters from any source into a canonical dict.
 
@@ -1220,11 +1221,17 @@ def _parse_rf_params(
 
     digital_link = _parse_bool(params, "digital_link", False)
     mcs_selection = _parse_mcs_selection(params)
+    # MB-D46/MB-D231: a Coverage run in Earth-fixed beams mode with cells
+    # computes capacity_bps from both keys whatever the digital-link setting,
+    # so it checks both. Every other run keeps the digital-link rule.
+    computes_cell_capacity = (
+        coverage_run and pointing_mode == "earth_fixed" and raw_cells_nonempty
+    )
     shannon_attenuation_factor = _parse_conditional_number(
         params,
         "shannon_attenuation_factor",
         DEFAULT_SHANNON_ATTENUATION_FACTOR,
-        used=digital_link and mcs_selection == "auto",
+        used=computes_cell_capacity or (digital_link and mcs_selection == "auto"),
         valid=lambda value: 0 < value <= 1,
         error="shannon_attenuation_factor must be in (0, 1]",
         code="shannon_attenuation_factor_invalid",
@@ -1233,7 +1240,7 @@ def _parse_rf_params(
         params,
         "overhead_percent",
         DEFAULT_OVERHEAD_PERCENT,
-        used=digital_link,
+        used=computes_cell_capacity or digital_link,
         valid=lambda value: 0 <= value < 50,
         error="overhead_percent must be in [0, 50)",
         code="overhead_percent_invalid",
@@ -1378,12 +1385,19 @@ def parse_rf_params(
     collect_errors: bool = False,
     active_beam_count: int | None = None,
     check_cell_lattice: bool = False,
+    coverage_run: bool = False,
 ) -> dict:
     """Parse RF parameters and optionally collect key-specific parser errors.
 
     Normal callers keep the existing exception-based API.  Collected callers
     receive a complete, safe RF dictionary plus ``parser_errors`` so that a
     route can report every invalid key in one typed validation envelope.
+
+    ``coverage_run`` says only whether the caller runs a Coverage analysis.
+    With it set, an Earth-fixed request with a non-empty cell list computes
+    ``capacity_bps``, so ``shannon_attenuation_factor`` and
+    ``overhead_percent`` are checked in every digital-link mode (MB-D46,
+    MB-D231). Every other request keeps the digital-link rule.
     """
     if not collect_errors:
         return _parse_rf_params(
@@ -1391,6 +1405,7 @@ def parse_rf_params(
             path_default_min_elevation_deg=path_default_min_elevation_deg,
             active_beam_count=active_beam_count,
             check_cell_lattice=check_cell_lattice,
+            coverage_run=coverage_run,
         )
 
     working = dict(params)
@@ -1403,6 +1418,7 @@ def parse_rf_params(
                 attach_earth_fixed_errors=True,
                 active_beam_count=active_beam_count,
                 check_cell_lattice=check_cell_lattice,
+                coverage_run=coverage_run,
             )
         except RfKeyError as exc:
             parser_errors.extend(
