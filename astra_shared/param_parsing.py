@@ -201,7 +201,7 @@ def _get_float(
         raw_value = default
     try:
         value = float(raw_value)
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         value = default
     if min_val is not None:
         value = max(min_val, value)
@@ -229,7 +229,7 @@ def _get_float_pair(
         raw_value = default
     try:
         requested = float(raw_value)
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         requested = float(default)
     if not math.isfinite(requested):
         requested = float(default)
@@ -255,7 +255,7 @@ def _get_int(
         raw_value = default
     try:
         value = int(float(raw_value))
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         value = default
     if min_val is not None:
         value = max(min_val, value)
