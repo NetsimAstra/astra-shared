@@ -128,3 +128,19 @@ def test_configured_cap_equality_is_admitted_without_adjustment():
 
 def test_polygon_public_ceiling_matches_approved_contract():
     assert POLYGON_MAX_STEP_KM == 25.0
+
+
+@pytest.mark.parametrize("side_km,step_km", [(50, 20), (100, 40), (1000, 80)])
+def test_span_plan_count_matches_materialized_axes_at_half_step(side_km, step_km):
+    plan = plan_span_grid(-9.0, 17.2, side_km / 2, step_km)
+    latitude, longitude = materialize_grid_axes(plan, max_points=ENGINE_MAX_GRID_POINTS)
+    assert (plan.lat_steps, plan.lon_steps) == (latitude.size, longitude.size)
+    assert plan.point_count == latitude.size * longitude.size
+    assert (plan.bounds["latSteps"], plan.bounds["lonSteps"]) == (latitude.size, longitude.size)
+
+
+def test_south_pole_plan_exposes_first_kept_latitude_index():
+    plan = plan_span_grid(-88.0, 0.0, 1000.0, 100.0)
+    latitude, _ = materialize_grid_axes(plan, max_points=ENGINE_MAX_GRID_POINTS)
+    assert plan.latitude.first_index > 0
+    assert plan.latitude.start + plan.latitude.first_index * plan.latitude.actual_step == pytest.approx(latitude[0])

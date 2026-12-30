@@ -55,12 +55,16 @@ class GridPlan:
 
     @property
     def latitude(self) -> GridAxisPlan:
+        first_index = 0
+        if self.mode == "span" and self.lat_start < -90.0:
+            actual = _arange_step(self.lat_start, self.lat_step_deg)
+            first_index = max(0, math.ceil((-90.0 - 1e-9 - self.lat_start) / actual))
         return GridAxisPlan(
             self.lat_start,
             self.lat_stop,
             self.lat_step_deg,
             _arange_step(self.lat_start, self.lat_step_deg),
-            0,
+            first_index,
             self.lat_steps,
         )
 
@@ -109,8 +113,10 @@ def _arange_count(start: float, stop: float, step: float) -> int:
     """Count ``np.arange(start, stop, step)`` without allocating it."""
     if stop <= start:
         return 0
-    effective = _arange_step(start, step)
-    return max(0, int(math.ceil((stop - start) / effective)))
+    _arange_step(start, step)
+    # NumPy computes the array length from the requested increment, even
+    # though stored coordinates use its representable increment at ``start``.
+    return max(0, int(math.ceil((stop - start) / step)))
 
 
 def _kept_span_lat_count(start: float, stop: float, step: float, centre_lat: float) -> tuple[int, float, float]:
