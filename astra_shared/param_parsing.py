@@ -7,8 +7,10 @@ import math
 from .cell_lattice import validate_cell_lattice_inputs
 from .earth_fixed_validation import resolve_pointing_mode
 from .clutter_config import normalize_clutter_rf
-from .custom_antenna_schema import normalize_custom_antenna
+from .custom_antenna_schema import normalize_custom_antenna, resolved_custom_peak
 from .defaults import (
+    MAX_GAIN_DBI_MIN,
+    MAX_GAIN_DBI_MAX,
     ADDITIONAL_LOSSES_DB_MAX,
     ADDITIONAL_LOSSES_DB_MIN,
     DEFAULT_BANDWIDTH_HZ,
@@ -55,8 +57,6 @@ VALID_CODE_RATE_LABELS = "1/4, 1/3, 2/5, 1/2, 3/5, 2/3, 3/4, 4/5, 5/6, 8/9, 9/10
 # 10 dBi minimum: its far sidelobe level L_F is fixed at 0 dBi, so below 10 dBi
 # the far sidelobes come within 10 dB of boresight, and rise above boresight
 # once the peak gain is below 0 dBi.
-MAX_GAIN_DBI_MIN = -10.0
-MAX_GAIN_DBI_MAX = 60.0
 S672_MAX_GAIN_DBI_MIN = 10.0
 CUSTOM_PFD_LIMIT_MIN_DBW_M2 = -200.0
 CUSTOM_PFD_LIMIT_MAX_DBW_M2 = 0.0
@@ -1344,12 +1344,25 @@ def _parse_rf_params(
         "dwell_s": dwell_s,
         "rx_pattern": rx_pattern,
     }
+    # Legacy projects infer per-beam mode from a row pattern when the
+    # selector is absent, as the CLI does when hydrating those rows.
+    mode = params.get("beam_pattern")
+    beams = params.get("beams")
+    legacy_rows = isinstance(beams, list) and any(
+        isinstance(row, dict) and isinstance(row.get("pattern"), str) and row["pattern"].strip()
+        for row in beams
+    )
+    per_beam_patterns = parsed["beam_mode"] == "multiple" and (
+        mode == "per_beam" or (mode is None and legacy_rows)
+    )
+    if antenna_model == "custom" and not per_beam_patterns:
+        parsed["max_gain_dbi"] = resolved_custom_peak(
+            parsed["custom_antenna"], parsed["max_gain_dbi"]
+        )
     all_structured_errors = list(dict.fromkeys(b1_errors + earth_fixed_errors))
     if all_structured_errors:
         if attach_earth_fixed_errors:
-            # Collect mode (R8-S1): report the Earth-Fixed codes but keep the
-            # parsed pointing mode and the valid target rows, as main did, so
-            # callers such as the scalar point fallback still see earth_fixed.
+            # Collect mode retains valid rows and reports the structured errors.
             parsed["_earth_fixed_errors"] = all_structured_errors
             parsed["_b1_error_entries"] = b1_error_entries
             return parsed
